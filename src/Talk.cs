@@ -16,6 +16,7 @@ internal sealed class Talk
     {
         (_mind, _tools) = (mind, tools);
         if (mind is IRunsTools own) own.Tools = OnPage;
+        tools.Says += t => { if (_said) return; _said = true; Says?.Invoke(t); };
     }
 
     public bool Busy => _stop is not null;
@@ -53,6 +54,7 @@ internal sealed class Talk
 
     private async Task Answer(CancellationToken ct)
     {
+        _said = false;
         for (var round = 0; round < Rounds; round++)
         {
             var (wants, said) = (new List<Wants>(), false);

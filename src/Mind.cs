@@ -56,7 +56,11 @@ public interface IRunsTools { Func<Wants, CancellationToken, Task<Result>>? Tool
 /// <param name="Ready">It can be asked now. Read often, so it has to know at once.</param>
 /// <param name="Options">Its lines in the settings, such as a sign-in.</param>
 /// <param name="Begin">A new conversation with the model that was chosen. Called away from the interface thread. One that is IDisposable is told when it is over.</param>
-public sealed record Answerer(string Id, string Name, string Said, string About, (string Id, string Name)[] Models, Func<bool> Ready, Func<string, IEnumerable<Option>> Options, Func<Brief, string, IMind> Begin);
+public sealed record Answerer(string Id, string Name, string Said, string About, (string Id, string Name)[] Models, Func<bool> Ready, Func<string, IEnumerable<Option>> Options, Func<Brief, string, IMind> Begin)
+{
+    /// <summary>What it writes before it uses a tool does not arrive. Its words then come with the first row, in "say" of the tool "show".</summary>
+    public bool SaysAlong { get; init; }
+}
 
 /// <summary>What the assistant provides to plugins that require it.</summary>
 public interface IAnswerers { void Add(Answerer a); }

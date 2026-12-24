@@ -72,4 +72,18 @@ public class TalkTests
         Assert.NotNull(trouble);
         Assert.Equal(12, _guide.Asked.Count);
     }
+
+    [Fact]
+    public async Task Words_that_come_with_a_row_are_said_once_and_end_the_answer()
+    {
+        var mind = new FakeMind([Want("find", """{"words":"a"}""")], [Want("show", """{"say":"Try this.","title":"T","picks":[{"id":"film:1","why":"w"}]}"""), Want("show", """{"say":"And again.","title":"U","picks":[{"id":"film:1","why":"w"}]}""")], [new Said("never asked for")]);
+        var tools = new Toolbox(_guide, () => default);
+        var talk = new Talk(mind, tools);
+        var (said, shown) = ("", 0);
+        talk.Says += t => said += t;
+        tools.Shows += _ => shown++;
+        await talk.Ask("x", "");
+        Assert.Equal(("Try this.", 2), (said, shown));
+        Assert.Contains("say of the first one", Briefing.Along);
+    }
 }

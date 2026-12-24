@@ -66,6 +66,10 @@ class Standin(BaseHTTPRequestHandler):
             json.dump(body, open(os.path.join(FOLDER, f"{count:03}.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
         words, results = {"messages": self.claude_past, "responses": self.openai_past, "interactions": self.gemini_past}[self.path.split("?")[0].rsplit("/", 1)[-1]](body)
         do = plan(words, results)
+        if any("say" in t.get("input_schema", {}).get("properties", {}) for t in body.get("tools", [])) and any(d[:2] == ("call", "show") for d in do):
+            # The words go along with the first row, where the assistant asks for that.
+            text = next((d[1] for d in do if d[0] == "say"), ""); do = [d for d in do if d[0] != "say"]
+            i = next(i for i, d in enumerate(do) if d[:2] == ("call", "show")); do[i] = ("call", "show", {"say": text, **do[i][2]})
         if do == [("fail",)]:
             b = json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}).encode()
             self.send_response(529); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return

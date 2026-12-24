@@ -155,7 +155,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private IMind Mind()
     {
         var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
-        var brief = new Brief(Briefing.Text, Toolbox.All(_host.Guide.Genres), _settings.Internet);
+        var along = service.From?.SaysAlong ?? service.Id == "claude";
+        var brief = new Brief(along ? Briefing.Along : Briefing.Text, Toolbox.All(_host.Guide.Genres, along), _settings.Internet);
         var model = _settings.Model(service) is { Length: > 0 } m ? m : PlanModels.FirstOrDefault().Id ?? throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
         if (service.From is { } from) return from.Ready() ? from.Begin(brief, model) : throw new Trouble($"{service.Name} isn't ready. See the settings of the assistant.", true);
         var (key, other) = ("", AssistantSettings.Standin);

@@ -22,6 +22,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>A row is to be shown, with what could be said next.</summary>
     public event Action<Shelf>? Shows;
     public event Action<IReadOnlyList<string>>? Offers;
+    /// <summary>Words of the answer that came along with a row.</summary>
+    public event Action<string>? Says;
     /// <summary>It was asked for something that the person has turned off: "history" or "screen".</summary>
     public event Action<string>? Refused;
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
@@ -30,7 +32,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open";
 
     /// <summary>The same for a whole conversation, whatever is switched on, for some services refuse one whose tools change.</summary>
-    public static IReadOnlyList<Tool> All(IReadOnlyList<string> genres)
+    /// <param name="says">The words of the answer go along with the first row, for one whose words before a tool do not arrive.</param>
+    public static IReadOnlyList<Tool> All(IReadOnlyList<string> genres, bool says = false)
     {
         static JsonObject Shape(string[] required, params (string Name, JsonObject What)[] all) => new()
         {
@@ -53,8 +56,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Started, "What they began and can go on with. The person may have turned it off.", Shape([])),
             new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about, who plays in it, how far it is and what was said until now. Never what comes later. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.",
                 Shape([], ("said", One("How much of what was said to get. now is the last two minutes, for questions about this moment. all is everything until now, only for what happened so far. none for other questions.", ["none", "now", "all"])))),
-            new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Only ids that a tool returned. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. Write your answer before you call it: this ends your turn.",
-                Shape(["title", "picks"], ("title", A("string", "Two to five words over the row.")),
+            new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Only ids that a tool returned. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. " + (says ? "Your answer goes into say of the first one: this ends your turn." : "Write your answer before you call it: this ends your turn."),
+                Shape(["title", "picks"], [.. says ? new[] { ("say", A("string", "Your answer, one to three sentences, in the first row only. It is shown over the rows and may be read aloud.")) } : [], ("title", A("string", "Two to five words over the row.")),
                     ("picks", new JsonObject
                     {
                         ["type"] = "array", ["items"] = new JsonObject
@@ -62,7 +65,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                             ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["why"] = A("string", "Why it fits, in under 12 words. No spoilers.") }, ["required"] = new JsonArray("id", "why"),
                         },
                     }),
-                    ("replies", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 3 things they may want to say next, in their words and at most 5 words each, such as \"Something shorter\". Only with the last row." }))),
+                    ("replies", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 3 things they may want to say next, in their words and at most 5 words each, such as \"Something shorter\". Only with the last row." })])),
             new(Open, "Opens one thing right away, because the person asked for exactly that: \"play the second one\", \"put on a fireplace\". Never to be helpful, for it takes them away from what is on.",
                 Shape(["id", "how"], ("id", A("string", "An id from a tool.")), ("how", One("play starts it, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
         ];
@@ -134,6 +137,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         if (p.Text("id") is { } id && _found.TryGetValue(id, out var found)) { if (!picks.Any(x => x.Item1.Id == id)) picks.Add((found, Short(p.Text("why"), 140) ?? "")); }
                         else lost++;
                     if (picks.Count == 0) return No("None of these ids came from a tool. Use find or suggest first.");
+                    if (o.Text("say")?.Trim() is { Length: > 0 } along) Says?.Invoke(along);
                     Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]));
                     if (o["replies"] is JsonArray replies) Offers?.Invoke([.. replies.OfType<JsonValue>().Select(r => r.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 60).Take(3)]);
                     return Say(lost > 0 ? $"Shown, without {lost} whose id came from no tool." : "Shown.");
