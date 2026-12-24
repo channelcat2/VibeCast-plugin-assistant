@@ -65,6 +65,39 @@ public class ToolboxTests
     }
 
     [Fact]
+    public async Task WhatWasSaidIsSentOnlyAsFarAsItIsNeeded()
+    {
+        _guide.Tale = new() { Series = "Some Series", Season = 2, Episode = 3, Cast = [("Ann Actor", "The Captain")], Whole = true, Lines = [(TimeSpan.FromSeconds(30), "Long ago"), (TimeSpan.FromMinutes(4.5), "Just now"), (TimeSpan.FromMinutes(20), "Much later")] };
+        _sight = new(false, true);
+        async Task<string> Asks(string input) => (await Box().Run(Want("on_screen", input), default)).Text;
+        var plain = await Asks("{}");
+        Assert.Contains("Ann Actor as The Captain", plain);
+        Assert.Contains("\"season\":2", plain);
+        Assert.DoesNotContain("Just now", plain);
+        var now = await Asks("""{"said":"now"}""");
+        Assert.Contains("0:04:30 Just now", now);
+        Assert.DoesNotContain("Long ago", now);
+        var all = await Asks("""{"said":"all"}""");
+        Assert.Contains("Long ago", all);
+        Assert.DoesNotContain("Much later", all); // Never what comes, whatever the app hands out.
+        _guide.Tale = ScreenStory.None;
+        Assert.Contains("There are no lines", await Asks("""{"said":"now"}"""));
+        _sight = default;
+        Assert.DoesNotContain("Ann", await Asks("""{"said":"all"}"""));
+    }
+
+    [Fact]
+    public void AVeryLongStoryLosesSomeOfItsMiddle()
+    {
+        var story = new ScreenStory { Lines = [.. Enumerable.Range(0, 5000).Select(i => (TimeSpan.FromSeconds(i), $"line number {i}."))] };
+        var all = Toolbox.Lines(story, TimeSpan.FromHours(2), "all");
+        Assert.InRange(all.Length, 50_000, 60_100);
+        Assert.StartsWith("0:00:00 line number 0.\n", all);
+        Assert.EndsWith("line number 4999.", all);
+        Assert.All(all.Split('\n'), l => Assert.True(l == "[…]" || l.EndsWith('.')));
+    }
+
+    [Fact]
     public async Task BadInputIsAnsweredAndNothingBreaks()
     {
         var box = Box();

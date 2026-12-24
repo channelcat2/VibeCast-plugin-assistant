@@ -27,7 +27,7 @@ internal sealed class Talk
     public void Stop() => _stop?.Cancel();
 
     /// <summary>The words of the person, and with <paramref name="around"/> what goes along with them, such as the time of day.</summary>
-    public async Task Ask(string words, string around)
+    public async Task Ask(string words, string around, byte[]? sound = null)
     {
         Stop();
         var stop = _stop = new CancellationTokenSource();
@@ -37,7 +37,8 @@ internal sealed class Talk
         if (stop.IsCancellationRequested) { if (_stop == stop) { _stop = null; Ended?.Invoke(null); } return; }
         var ended = new TaskCompletionSource();
         _running = ended.Task;
-        _mind.Hear(around.Length > 0 ? $"{around}\n\n{words}" : words);
+        var asked = sound is null ? words : $"(They said this aloud. The recording is attached, and is what counts. This PC understood: “{words}”, which may be wrong.)";
+        _mind.Hear(around.Length > 0 ? $"{around}\n\n{asked}" : asked, sound);
         try { await Answer(stop.Token); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { _mind.Back(); }
         catch (Trouble e) { _mind.Back(); trouble = e; }

@@ -32,6 +32,23 @@ public class SettingsTests
     }
 
     [Fact]
+    public void ARecordingLeavesThePcOnlyWhereItWasAllowed()
+    {
+        var s = new AssistantSettings { Service = "gemini" };
+        Assert.False(s.SendsSound);
+        s.Hears.Add("gemini");
+        Assert.True(s.SendsSound);
+        s.Service = "chatgpt";
+        s.Models["chatgpt"] = "gpt-6.3-astra";
+        Assert.False(s.SendsSound); // Yes to one is not yes to another.
+        s.Hears.Add("chatgpt");
+        Assert.True(s.SendsSound);
+        s.Models["chatgpt"] = "gpt-6.1-terra";
+        Assert.False(s.SendsSound);
+        foreach (var id in new[] { "claude", "grok", "chatgpt-plan" }) { s.Service = id; s.Hears.Add(id); Assert.False(s.SendsSound, id); }
+    }
+
+    [Fact]
     public void EachServiceCanBeChosen()
     {
         Assert.Equal(Service.All.Length, Service.All.Select(s => s.Id).Distinct().Count());

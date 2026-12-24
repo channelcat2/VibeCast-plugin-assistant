@@ -11,7 +11,7 @@ internal static partial class Wording
 
     // How a wish begins. What follows may be anything.
     [GeneratedRegex(@"^(?:please\s+)?(?:give me|find me|get me|recommend|suggest|surprise me|help me|i want|i'd like|i would like|i feel|i'm|i am|i need|i'm in|we want|we'd like|we're|we are|let's|lets|set the mood|make it|put on (?:some|a|an|something)|play (?:some|something|me)|show me (?:some|something|a|an|what|the best)|find (?:some|something|a|an)|anything|something|some|"
-        + @"what should|what can|what could|what do you|what would|what else|what is|what are|what's|whats|what was|what movie|what film|what show|what game|which|who is|who's|who are|who was|who plays|who played|who directed|who made|where can|where is|where was|when did|when was|when does|when is|why|how long|how many|how much|how does|how did|how is|how old|"
+        + @"what should|what can|what could|what do you|what would|what else|what is|what are|what's|whats|what was|what did|what does|what happened|what just|what happens|what has|what have|where do|where have|where did|who did|who just|whose|who has|catch me up|remind me|what movie|what film|what show|what game|which|who is|who's|who are|who was|who plays|who played|who directed|who made|where can|where is|where was|when did|when was|when does|when is|why|how long|how many|how much|how does|how did|how is|how old|"
         + @"is there|is this|is it|is that|are there|do i|do you|does|did|can you|can i|can we|could you|would|should|have i|tell me|explain|best|good|more like|more of|similar)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Begins();
 

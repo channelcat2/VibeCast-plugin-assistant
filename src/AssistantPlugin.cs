@@ -21,6 +21,7 @@ public sealed class AssistantPlugin : IPlugin
     private Action? _resume;
     private DateTime _last;
     private string _asked = "";
+    private byte[]? _sound; // Of the last question, to ask it again. It goes with the page.
     private volatile HashSet<string>? _titles;
 
     internal AssistantSettings Settings => _settings;
@@ -38,7 +39,7 @@ public sealed class AssistantPlugin : IPlugin
         host.ProfileChanged += Changed;
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, Heard) { Hint = () => _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         // Names of films that sound like a question. Read beside everything else, for it is not needed until somebody speaks.
@@ -69,14 +70,14 @@ public sealed class AssistantPlugin : IPlugin
         return _settings.ByName ? Wording.Plain(heard).Called : Wording.IsWish(heard, t => _titles?.Contains(t) == true);
     }
 
-    private void Heard(string words, Action? resume)
+    private void Heard(string words, byte[]? sound, Action? resume)
     {
         var before = _resume;
         _resume = resume ?? before;
-        Ask(Wording.Plain(words).Words);
+        Ask(Wording.Plain(words).Words, sound: sound);
     }
 
-    internal async void Ask(string words, string note = "")
+    internal async void Ask(string words, string note = "", byte[]? sound = null)
     {
         Hush();
         if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) _talk = null;
@@ -85,7 +86,7 @@ public sealed class AssistantPlugin : IPlugin
             var page = _page = new TalkScreen(this, _host, _host.Playing);
             _host.ShowOver(page, () => Closed(page));
         }
-        _asked = words;
+        (_asked, _sound) = (words, sound);
         _sentences = new();
         _page.Ask(words);
         _last = DateTime.UtcNow;
@@ -101,7 +102,7 @@ public sealed class AssistantPlugin : IPlugin
         // The app is named only when they let it see the screen.
         string? app = null;
         if (_settings.Screen) app = (await _host.Guide.Now()).App;
-        if (_talk == talk && _page is not null && _asked == words) await talk.Ask(words, Briefing.Around(DateTime.Now, app) + note);
+        if (_talk == talk && _page is not null && _asked == words) await talk.Ask(words, Briefing.Around(DateTime.Now, app) + note, sound);
     }
 
     private Talk Begin()
@@ -173,7 +174,7 @@ public sealed class AssistantPlugin : IPlugin
 
     internal void Used() => _last = DateTime.UtcNow;
     internal void StopAnswer() { Hush(); _talk?.Stop(); }
-    internal void Again() => Ask(_asked);
+    internal void Again() => Ask(_asked, sound: _settings.SendsSound ? _sound : null);
     internal bool LimitReached(Trouble? t) => UsesPlan && t?.Message.Contains("no usage left", StringComparison.Ordinal) == true;
     internal void ShowSettings() { _host.ShowOver(null); _host.ShowSettings("Assistant"); }
     internal void Fresh() { Forget(); _host.ShowOver(null); Write(); }
@@ -190,7 +191,7 @@ public sealed class AssistantPlugin : IPlugin
         var history = what == "history";
         _host.ShowMenu(() =>
         [
-            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)"); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"The app and title you have on go to {Who} when you ask. Never a picture." },
+            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)", _settings.SendsSound ? _sound : null); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"The app and title you have on, and what was said in it so far, go to {Who} when you ask about it. Never a picture." },
             new("Not now", () => { }) { Icon = MenuIcons.Leave, Help = "Nothing changes. You can allow it later in the settings." },
         ], history ? "Send what I watched?" : "Send what's on?");
     }
@@ -228,6 +229,7 @@ public sealed class AssistantPlugin : IPlugin
     {
         if (_page != page) return;
         _page = null;
+        _sound = null;
         _last = DateTime.UtcNow;
         StopAnswer();
         var resume = _resume;

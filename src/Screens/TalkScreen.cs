@@ -148,7 +148,10 @@ internal sealed class TalkScreen : Screen
         }
         _words?.End();
         Chips();
+        // They asked about what is on, which can't be answered without it. So it is offered at once, and takes one press.
+        if (_refused == "screen" && trouble is null && !_offered) { _offered = true; _plugin.Allow("screen"); }
     }
+    private bool _offered;
 
     public void Talks(bool on) { if (!_busy || on) _orb.Mood = on ? Mood.Talks : Mood.Rests; if (!_busy) Chips(); }
 

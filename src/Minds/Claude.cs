@@ -47,7 +47,7 @@ internal sealed class Claude : IMind
     }
     public bool Unfinished { get; private set; }
 
-    public void Hear(string words)
+    public void Hear(string words, byte[]? sound = null)
     {
         (_from, _before) = (_past.Count, [.. _waiting]);
         // Results that waited for this go into the same message, before the words.

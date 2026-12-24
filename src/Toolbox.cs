@@ -51,7 +51,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Seen, "What the person watched and played last, the latest first. Use it when their taste or what they already know matters to the answer, such as \"something like what I've been watching\". The person may have turned it off.",
                 Shape([], ("most", A("integer", "How many, 20 unless said otherwise.")))),
             new(Started, "What they began and can go on with. The person may have turned it off.", Shape([])),
-            new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about and how far it is. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.", Shape([])),
+            new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about, who plays in it, how far it is and what was said until now. Never what comes later. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.",
+                Shape([], ("said", One("How much of what was said to get. now is the last two minutes, for questions about this moment. all is everything until now, only for what happened so far. none for other questions.", ["none", "now", "all"])))),
             new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Only ids that a tool returned. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. Write your answer before you call it: this ends your turn.",
                 Shape(["title", "picks"], ("title", A("string", "Two to five words over the row.")),
                     ("picks", new JsonObject
@@ -73,6 +74,17 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it", _ => "Working on it",
     };
+
+    /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
+    internal static string Lines(ScreenStory story, TimeSpan now, string much)
+    {
+        const int most = 60_000, first = 15_000;
+        if (much is not ("now" or "all")) return "";
+        var lines = story.Lines.Where(l => l.At <= now + TimeSpan.FromSeconds(2) && (much == "all" || l.At >= now - TimeSpan.FromMinutes(2))).Select(l => $"{l.At:h\\:mm\\:ss} {l.Text}").ToList();
+        var all = string.Join('\n', lines);
+        if (all.Length <= most) return all;
+        return all[..all.LastIndexOf('\n', first)] + "\n[…]" + all[all.IndexOf('\n', all.Length - (most - first))..];
+    }
 
     public async Task<Result> Run(Wants w, CancellationToken ct)
     {
@@ -104,9 +116,16 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 case Screen:
                     if (!sight().Screen) { Refused?.Invoke("screen"); return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them."); }
                     var now = await guide.Now();
+                    var story = await guide.Story(ct);
+                    var said = o.Text("said") is { } much ? Lines(story, now.At, much) : "";
                     return Say(new JsonObject
                     {
                         ["app"] = now.App, ["title"] = now.Title, ["about"] = Short(now.About, 700), ["playing"] = now.Playing, ["at_minute"] = now.Length > TimeSpan.Zero ? (int)now.At.TotalMinutes : null, ["of_minutes"] = now.Length > TimeSpan.Zero ? (int)now.Length.TotalMinutes : null,
+                        ["detail"] = Short(story.Detail, 200) is { Length: > 0 } detail ? detail : null, ["series"] = story.Series, ["season"] = story.Season, ["episode"] = story.Episode, ["year"] = story.Year,
+                        ["cast"] = story.Cast.Count > 0 ? new JsonArray([.. story.Cast.Select(c => (JsonNode)(c.Character.Length > 0 ? $"{c.Actor} as {c.Character}" : c.Actor))]) : null,
+                        ["said"] = said.Length > 0 ? said : null,
+                        ["about_said"] = o.Text("said") is null or "none" ? null : said.Length == 0 ? "There are no lines: this has no subtitles that can be read, or none were on until now."
+                            : story.Whole ? "From its subtitles." : "Only the lines that were on the screen while its subtitles were on. Some of it may be missing.",
                     }.ToJsonString());
                 case Show:
                     var picks = new List<(Pick, string)>();

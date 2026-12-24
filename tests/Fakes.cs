@@ -23,6 +23,8 @@ internal sealed class FakeGuide : IGuide
     public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
     public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
     public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", true, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
+    public ScreenStory Tale { get; set; } = ScreenStory.None;
+    public Task<ScreenStory> Story(CancellationToken ct = default) => Task.FromResult(Tale);
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);
@@ -38,7 +40,7 @@ internal sealed class FakeMind(params Bit[][] turns) : IMind
     public bool Hangs { get; set; }
     public bool Unfinished => false;
     public void Back() => Heard.Add("back");
-    public void Hear(string words) => Heard.Add(words);
+    public void Hear(string words, byte[]? sound = null) => Heard.Add(sound is null ? words : $"{words} [{sound.Length}]");
     public void Hear(IReadOnlyList<Result> results) => Heard.AddRange(results.Select(r => $"{r.Name}: {(r.Wrong ? "wrong " : "")}{r.Text}"));
     public async IAsyncEnumerable<Bit> Answer([EnumeratorCancellation] CancellationToken ct)
     {

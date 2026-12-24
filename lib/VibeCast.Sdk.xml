@@ -1063,6 +1063,21 @@
         <member name="P:VibeCast.ScreenNow.Title">
             <summary>What plays, or whose page is open. Null when it is neither.</summary>
         </member>
+        <member name="T:VibeCast.ScreenStory">
+            <summary>More about what is on the screen, for questions such as "who is that" and "what did they just say". Since version 30.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Detail">
+            <summary>What the service says beside the title, such as the season and episode. Empty when it says nothing.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Cast">
+            <summary>Who plays in it, the most important first. The character is empty when it is not known.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Lines">
+            <summary>What was said until now, from the subtitles, and never what comes later. Empty without subtitles that can be read.</summary>
+        </member>
+        <member name="P:VibeCast.ScreenStory.Whole">
+            <summary>The lines are the whole of it from the beginning, and not only those that were on the screen.</summary>
+        </member>
         <member name="T:VibeCast.IGuide">
             <summary>
             Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
@@ -1083,6 +1098,9 @@
         </member>
         <member name="M:VibeCast.IGuide.Started(System.Int32,System.Threading.CancellationToken)">
             <summary>What was begun and can go on.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Story(System.Threading.CancellationToken)">
+            <summary>More about the title of <see cref="M:VibeCast.IGuide.Now"/>, which may take a moment to fetch. Since version 30.</summary>
         </member>
         <member name="P:VibeCast.IGuide.HasQueue">
             <summary>There is a party with a queue that the person may add to.</summary>
@@ -1148,6 +1166,15 @@
         </member>
         <member name="P:VibeCast.Assistant.Hush">
             <summary>The microphone button was pressed, so it stops talking.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Listens">
+            <summary>It would rather hear the recording itself. Asked for each time, when the words are for it. Since version 30.</summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Hear">
+            <summary>
+            In place of Ask while <see cref="P:VibeCast.Assistant.Listens"/> says yes: what VibeCast understood, and the recording as a WAV file. It is only kept in memory.
+            Since version 30.
+            </summary>
         </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>

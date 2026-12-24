@@ -7,7 +7,8 @@ namespace VibeCast.Assist;
 internal static class SettingsList
 {
     public static string HistoryHelp(string who) => $"Titles you watched and games you played, with when that was and how far you got, are sent to {(who.Length > 0 ? who : "the one who answers")} when a question needs them. Nothing else of your history is sent, and you can turn it off at any time.";
-    public static string ScreenHelp(string who) => $"The name of the app you are in is sent to {(who.Length > 0 ? who : "the one who answers")} with each question, and the title that is on, its description and how far it is when a question is about it. No picture of the screen is ever sent.";
+    public static string ScreenHelp(string who) => $"The name of the app you are in is sent to {(who.Length > 0 ? who : "the one who answers")} with each question, and when a question is about what is on, its title, episode, description, cast, how far it is, and what was said until then if the subtitles can be read. No picture or sound of it is ever sent.";
+    public static string SoundHelp(Service s) => $"The recording of your voice leaves this PC and goes to {s.Said} in place of the text, which understands names and accents better and may take a little longer. It is only what you say while you hold the microphone button, and only when the assistant answers: commands and searches stay on this PC. VibeCast doesn't keep it.{(s.Id == "gemini" ? " With a free key, Google may use it to improve its products." : "")}";
 
     public static IEnumerable<Option> Of(AssistantPlugin a)
     {
@@ -82,6 +83,9 @@ internal static class SettingsList
         {
             Value = () => s.ByName ? "When called by name" : "Wishes and questions", Choices = () => ["Wishes and questions", "When called by name"], At = () => s.ByName ? 1 : 0, Pick = i => Set(() => s.ByName = i == 1),
         };
+        if (a.Service is { } hearer)
+            yield return hearer.Deaf(s.Model(hearer)) is { } why ? new(how, MenuIcons.Microphone, "Send my voice as a recording", () => why) { Value = () => "Not available" }
+                : new(how, MenuIcons.Microphone, "Send my voice as a recording", () => SoundHelp(hearer)) { On = () => s.Hears.Contains(hearer.Id), Do = () => Set(() => { if (!s.Hears.Remove(hearer.Id)) s.Hears.Add(hearer.Id); }, true) };
         yield return new(how, MenuIcons.Sound, "Read answers aloud", () => "With a voice of Windows, on this PC. Any button of the microphone or Pause makes it quiet.") { On = () => s.Aloud, Do = () => { Set(() => s.Aloud = !s.Aloud); if (!s.Aloud) a.Hush(); } };
         if (s.Aloud)
         {
@@ -101,7 +105,7 @@ internal static class SettingsList
         yield return new(sees, MenuIcons.Clock, "What I watched and played", () => HistoryHelp(a.Who)) { On = () => s.History, Do = () => Set(() => s.History = !s.History) };
         yield return new(sees, MenuIcons.Screen, "What's on the screen", () => ScreenHelp(a.Who)) { On = () => s.Screen, Do = () => Set(() => s.Screen = !s.Screen) };
         yield return new(sees, MenuIcons.Wifi, "Search the internet", () => $"Lets it look up what is new and what it isn't sure of. {(a.Service?.Id == "gemini" ? "Works only with a paid key." : a.Service?.Id is "claude" or "chatgpt" ? "Each search costs one cent on top." : a.Service?.Id == "grok" ? "Each search costs half a cent on top." : "")}") { On = () => s.Internet, Do = () => Set(() => s.Internet = !s.Internet, true) };
-        yield return new(sees, MenuIcons.About, "What is always sent", () => $"Your words, the time, and the titles that VibeCast finds for them, with their descriptions and whether they are in your library. Suggestions are sorted for your taste on this PC, and your history isn't sent for that. It can't buy, delete or change anything, or write to anybody.");
+        yield return new(sees, MenuIcons.About, "What is always sent", () => $"Your words as text, the time, and the titles that VibeCast finds for them, with their descriptions and whether they are in your library. Suggestions are sorted for your taste on this PC, and your history isn't sent for that. It can't buy, delete or change anything, or write to anybody.");
     }
 
     /// <summary>Tells ChatGPT that it is the same PC the next time. A random number that says nothing else.</summary>

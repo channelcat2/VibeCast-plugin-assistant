@@ -12,10 +12,18 @@ internal abstract class Past : IMind
 
     /// <summary>What was heard of results before the question stays, for what asked for them stays too.</summary>
     public void Back() => Items.RemoveRange(_from, Items.Count - _from);
-    public void Hear(string words) { _from = Items.Count; Items.Add(Said(words)); }
+    public void Hear(string words, byte[]? sound = null)
+    {
+        _from = Items.Count;
+        // All of the conversation goes along each time, and the services take only so much at once.
+        if (sound is not null && (_heard += sound.Length) > MostSound) sound = null;
+        Items.Add(Said(words, sound));
+    }
+    private const int MostSound = 8_000_000;
+    private int _heard;
     public void Hear(IReadOnlyList<Result> results) => Items.AddRange(results.Select(Came));
 
-    protected abstract JsonObject Said(string words);
+    protected abstract JsonObject Said(string words, byte[]? sound);
     protected abstract JsonObject Came(Result r);
     public abstract IAsyncEnumerable<Bit> Answer(CancellationToken ct);
     protected JsonArray Copy() => new([.. Items.Select(i => i.DeepClone())]);

@@ -9,7 +9,11 @@ internal sealed class Gemini(string key, string model, Brief brief, string addre
 {
     public const string First = "gemini-helium", Address = "https://generativelanguage.googleapis.com/v1beta";
 
-    protected override JsonObject Said(string words) => new() { ["type"] = "user_input", ["content"] = words };
+    protected override JsonObject Said(string words, byte[]? sound) => new()
+    {
+        ["type"] = "user_input",
+        ["content"] = sound is null ? words : new JsonArray(new JsonObject { ["type"] = "text", ["text"] = words }, new JsonObject { ["type"] = "audio", ["data"] = Convert.ToBase64String(sound), ["mime_type"] = "audio/wav" }),
+    };
     protected override JsonObject Came(Result r) => new()
     {
         ["type"] = "function_result", ["name"] = r.Name, ["call_id"] = r.Id, ["result"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = r.Wrong ? $"Error: {r.Text}" : r.Text }),

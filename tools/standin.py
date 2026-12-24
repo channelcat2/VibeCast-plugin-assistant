@@ -5,7 +5,7 @@ of the assistant. Nothing leaves the PC, and no key is needed.
   python tools/standin.py 8099 [folder for what was asked]
   VIBECAST_ASSISTANT=http://127.0.0.1:8099
 """
-import json, os, re, sys, time
+import base64, json, os, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FOLDER = sys.argv[2] if len(sys.argv) > 2 else None
@@ -17,9 +17,11 @@ def plan(words, results):
     ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
-    if "watching" in w or "who is" in w:
-        if not results: return [("call", "on_screen", {})]
-        return [("say", "That one is on right now. " + results[0][:160])]
+    if "watching" in w or "who is" in w or "did they" in w or "so far" in w:
+        if not results: return [("call", "on_screen", {"said": "all" if "so far" in w else "now"})]
+        if not results[0].startswith("{"): return [("say", "I can't see what's on. Which title is it?")]
+        on = json.loads(results[0]); lines = (on.get("said") or on.get("about_said") or "").splitlines()
+        return [("say", f"That's {on.get('title')}{', with ' + on['cast'][0] if on.get('cast') else ''}. The last thing they said was: {lines[-1] if lines else 'nothing'}")]
     if "like what i" in w:
         if not results: return [("call", "recently_watched", {})]
         return [("say", "I can't see what you've watched, so here is my best guess without it. Tell me one title you loved and I'll do better.")]
@@ -35,6 +37,14 @@ def plan(words, results):
         return out
     if not results: return [("call", "suggest", {"light": 0.8, "think": -0.5, "most": 10, **({"kind": "film", "most_minutes": 120} if "film" in w or "two hours" in w or "shorter" in w else {})})]
     return [("say", "Something light, then. These are all easy to like, and none of them needs your whole attention."), ("call", "show", {"title": "Easy to like", "picks": pick(0, 8), "replies": ["Something older", "Only from my library"]})]
+
+def heard(content):
+    """The words of a question, and that a recording came with it, which is kept beside what was asked."""
+    if isinstance(content, str): return content
+    for c in content:
+        data = c.get("data") or c.get("audio_url", "").partition("base64,")[2]
+        if data and FOLDER: open(os.path.join(FOLDER, f"{count:03}.wav"), "wb").write(base64.b64decode(data))
+    return " ".join(c.get("text", "") for c in content)
 
 WHY = ["Warm, funny and just long enough", "The one everybody comes back to", "Quiet and beautiful", "Sharper than you remember", "Good with half an eye on it", "A small one that few people know"]
 
@@ -97,7 +107,7 @@ class Standin(BaseHTTPRequestHandler):
     def openai_past(self, b):
         words, results = "", []
         for x in b["input"]:
-            if x.get("role") == "user": words, results = x["content"], []
+            if x.get("role") == "user": words, results = heard(x["content"]), []
             elif x.get("type") == "function_call_output": results.append(x["output"])
         return words, results
     def openai(self, b, do):
@@ -119,7 +129,7 @@ class Standin(BaseHTTPRequestHandler):
     def gemini_past(self, b):
         words, results = "", []
         for x in b["input"]:
-            if x["type"] == "user_input": words, results = x["content"], []
+            if x["type"] == "user_input": words, results = heard(x["content"]), []
             elif x["type"] == "function_result": results.append(x["result"][0]["text"])
         return words, results
     def gemini(self, b, do):

@@ -24,6 +24,14 @@ internal sealed record Service(string Id, string Name, string Said, string? Key,
             [("grok-4.3", "Grok 4.3"), ("grok-4.7", "Grok 4.7, more capable")],
             "With a key from xAI, which is paid by use.", "console.x.ai"),
     ];
+    /// <summary>Why it can't be sent a recording, or null when this model takes one. As their documentation has it in December 2026.</summary>
+    public string? Deaf(string model) => Id switch
+    {
+        "gemini" => null,
+        "chatgpt" => model == "gpt-6.3-astra" ? null : "Of the ChatGPT models, only GPT-6.3 Astra takes recordings. Choose it under Model to use this.",
+        "chatgpt-plan" => "OpenAI doesn't take recordings with a ChatGPT plan. It does with a key and the model GPT-6.3 Astra.",
+        _ => $"{Said} takes text and no recordings. Gemini takes them, and so does ChatGPT with a key and the model GPT-6.3 Astra.",
+    };
     public static Service? Of(string? id) => All.FirstOrDefault(s => s.Id == id);
 }
 
@@ -46,6 +54,11 @@ internal sealed class AssistantSettings
     public bool History { get; set; }
     /// <summary>What is on the screen may be sent. Off until the person turns it on.</summary>
     public bool Screen { get; set; }
+
+    /// <summary>The services that may be sent recordings. Each is allowed by itself, for yes to one of them is not yes to another.</summary>
+    public HashSet<string> Hears { get; set; } = [];
+    /// <summary>What is said goes to the one who answers as a recording.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool SendsSound => Assist.Service.Of(Service) is { } s && Hears.Contains(s.Id) && s.Deaf(Model(s)) is null;
 
     private string _file = "";
     public static AssistantSettings Load(string folder, Action<string> log)

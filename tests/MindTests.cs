@@ -111,6 +111,20 @@ public class MindTests
     }
 
     [Fact]
+    public void ARecordingGoesToThoseWhoTakeIt()
+    {
+        byte[] sound = [1, 2, 3];
+        var gemini = new Gemini("k", "gemini-helium", Brief());
+        gemini.Hear("words", sound);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"type":"text","text":"words"},{"type":"audio","data":"AQID","mime_type":"audio/wav"}]"""), gemini.Items[0]["content"]));
+        var gpt = new Responses(new("ChatGPT", "http://127.0.0.1:1", _ => Task.FromResult("k")), "gpt-6.3-astra", Brief());
+        gpt.Hear("words", sound);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"type":"input_text","text":"words"},{"type":"input_audio","audio_url":"data:audio/wav;base64,AQID"}]"""), gpt.Items[0]["content"]));
+        gemini.Hear("much", new byte[9_000_000]); // More than they take. The words go alone.
+        Assert.Equal("much", gemini.Items[1].Text("content"));
+    }
+
+    [Fact]
     public void AnAnswerThatWasStoppedIsForgotten()
     {
         var mind = new Gemini("k", "gemini-helium", Brief());

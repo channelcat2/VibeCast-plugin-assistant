@@ -18,7 +18,11 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
 {
     private const string Group = "vibecast";
 
-    protected override JsonObject Said(string words) => new() { ["role"] = "user", ["content"] = words };
+    protected override JsonObject Said(string words, byte[]? sound) => new()
+    {
+        ["role"] = "user",
+        ["content"] = sound is null ? words : new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = words }, new JsonObject { ["type"] = "input_audio", ["audio_url"] = "data:audio/wav;base64," + Convert.ToBase64String(sound) }),
+    };
     protected override JsonObject Came(Result r) => new() { ["type"] = "function_call_output", ["call_id"] = r.Id, ["output"] = r.Wrong ? $"Error: {r.Text}" : r.Text };
 
     private JsonArray Tools()

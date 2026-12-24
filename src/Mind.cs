@@ -38,7 +38,8 @@ internal interface IMind
 {
     /// <summary>Forgets the last question and everything after it, as if it had not been asked.</summary>
     void Back();
-    void Hear(string words);
+    /// <param name="sound">What was said, as a WAV file, for one that takes it. The words then say what this PC understood of it.</param>
+    void Hear(string words, byte[]? sound = null);
     void Hear(IReadOnlyList<Result> results);
     /// <summary>Asks once. What it wants is done by whoever asks, who then lets it hear the results and asks again.</summary>
     IAsyncEnumerable<Bit> Answer(CancellationToken ct);
