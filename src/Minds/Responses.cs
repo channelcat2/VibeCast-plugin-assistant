@@ -1,0 +1,77 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
+
+namespace VibeCast.Assist.Minds;
+
+/// <summary>How to reach a service that speaks the Responses API of OpenAI.</summary>
+/// <param name="Key">Asked for before each question, for a sign-in is renewed now and then.</param>
+internal sealed record ResponsesPlace(string Who, string Address, Func<CancellationToken, Task<string>> Key)
+{
+    /// <summary>With the ChatGPT plan of the person, where fewer things are allowed and the tools have to be in a group.</summary>
+    public bool Plan { get; init; }
+    /// <summary>How much it thinks. Null for what the model does by itself.</summary>
+    public string? Effort { get; init; }
+}
+
+/// <summary>ChatGPT and Grok. The service keeps nothing of the conversation.</summary>
+internal sealed class Responses(ResponsesPlace place, string model, Brief brief) : Past
+{
+    private const string Group = "vibecast";
+
+    protected override JsonObject Said(string words) => new() { ["role"] = "user", ["content"] = words };
+    protected override JsonObject Came(Result r) => new() { ["type"] = "function_call_output", ["call_id"] = r.Id, ["output"] = r.Wrong ? $"Error: {r.Text}" : r.Text };
+
+    private JsonArray Tools()
+    {
+        var own = new JsonArray([.. brief.Tools.Select(t => (JsonNode)new JsonObject { ["type"] = "function", ["name"] = t.Name, ["description"] = t.About, ["parameters"] = t.Shape.DeepClone(), ["strict"] = false })]);
+        var all = place.Plan ? new JsonArray(new JsonObject { ["type"] = "namespace", ["name"] = Group, ["description"] = "What there is to watch and play in VibeCast.", ["tools"] = own }) : own;
+        if (brief.Internet) all.Add(new JsonObject { ["type"] = "web_search" });
+        return all;
+    }
+
+    public override async IAsyncEnumerable<Bit> Answer([EnumeratorCancellation] CancellationToken ct)
+    {
+        var body = new JsonObject { ["model"] = model, ["instructions"] = brief.Text, ["input"] = Copy(), ["tools"] = Tools(), ["store"] = false, ["stream"] = true };
+        if (place.Effort is { } effort) body["reasoning"] = new JsonObject { ["effort"] = effort };
+        var key = await place.Key(ct);
+        var (done, wants, items) = (false, new List<Wants>(), new List<JsonObject>());
+        await foreach (var e in Wire.Stream($"{place.Address}/responses", body, h => h.Authorization = new("Bearer", key), Wrong, ct))
+            switch (e.Text("type"))
+            {
+                case "response.output_text.delta" when e.Text("delta") is { } text: yield return new Said(text); break;
+                case "response.refusal.done": throw new Trouble($"{place.Who} can't help with that one. Try to say it another way.");
+                case "response.output_item.added" when e["item"].Text("type") == "web_search_call": yield return new Browses(""); break;
+                case "response.output_item.done" when e["item"] is JsonObject item:
+                    items.Add((JsonObject)item.DeepClone());
+                    if (item.Text("type") == "web_search_call" && item["action"].Text("query") is { Length: > 0 } words) yield return new Browses(words);
+                    if (item.Text("type") != "function_call" || item.Text("call_id") is not { } id || item.Text("name") is not { } name) break;
+                    // What can't be read is said back, so that it asks again.
+                    wants.Add(new(id, name, Json.Object(item.Text("arguments") ?? "") ?? new JsonObject { [Toolbox.Unreadable] = true }));
+                    break;
+                case "response.completed": done = true; break;
+                case "response.incomplete": throw new Trouble("The answer broke off. Try again, or start over.");
+                case "response.failed": throw Wrong(200, e["response"]);
+                case "error": throw Wrong(200, e);
+            }
+        if (!done) throw new Trouble("The answer broke off. Try again.");
+        Items.AddRange(items);
+        foreach (var w in wants) yield return w;
+    }
+
+    private Trouble Wrong(int status, JsonNode? body)
+    {
+        var error = body?["error"] as JsonObject ?? body as JsonObject;
+        var (code, said) = (error.Text("code"), error.Text("message") ?? body.Text("detail") ?? body.Text("error"));
+        return code switch
+        {
+            "subscription_sharing_usage_limit_exceeded" => new("Your ChatGPT plan has no usage left for VibeCast right now. See chatgpt.com/settings/usage, or choose another one in the settings.", true),
+            "subscription_sharing_user_not_eligible" => new("ChatGPT doesn't allow this account to use its plan here. Choose a key or another one in the settings.", true),
+            "subscription_sharing_usage_unavailable" or "subscription_sharing_user_unavailable" => new("ChatGPT can't check your plan right now. Try again in a moment."),
+            "subscription_sharing_invalid_user" => new("ChatGPT wants you to sign in again. Do that in the settings.", true),
+            "insufficient_quota" or "credits_exhausted" => new($"There is no credit left for {place.Who}. Add some in its account, or choose another one in the settings.", true),
+            _ when status == 401 && place.Plan => new("ChatGPT wants you to sign in again. Do that in the settings.", true),
+            _ when status == 200 => new($"{place.Who} has a problem right now. Try again in a moment."),
+            _ => Wire.Usual(place.Who, status, said),
+        };
+    }
+}

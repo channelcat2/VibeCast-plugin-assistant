@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VibeCast.Assistant.Tests" />
+    <PackageReference Include="Anthropic" Version="13.25.0" />
+    <!-- What VibeCast offers to plugins. VibeCast has these itself, so they do not go into the package. -->
+    <Reference Include="VibeCast.Sdk" HintPath="..\lib\VibeCast.Sdk.dll" Private="false" />
+    <Reference Include="VibeCast.Core" HintPath="..\lib\VibeCast.Core.dll" Private="false" />
+    <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\tile\*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

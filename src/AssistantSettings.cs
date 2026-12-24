@@ -1,0 +1,74 @@
+using System.IO;
+using System.Text.Json;
+
+namespace VibeCast.Assist;
+
+/// <summary>One of those who can answer, as it is offered in the settings.</summary>
+/// <param name="Key">Under which its key is kept. Null when it is signed in to instead.</param>
+internal sealed record Service(string Id, string Name, string Said, string? Key, (string Id, string Name)[] Models, string About, string Where)
+{
+    public static readonly Service[] All =
+    [
+        new("claude", "Claude", "Claude", "claude",
+            [("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6, cheaper"), ("claude-haiku-5-5", "Haiku 5.5, fast and by far the cheapest"), ("claude-fable-5-2", "Fable 5.2, the most capable and the dearest")],
+            "With a key from Anthropic, which is paid by use. Anthropic doesn't let a Claude plan sign in to other apps, but the Max, Ultra and Team plans include monthly credit for such a key.", "platform.claude.com"),
+        new("chatgpt-plan", "ChatGPT with your plan", "ChatGPT", null, [],
+            "You sign in with ChatGPT, and questions count towards what your plan includes. No key is needed.", "chatgpt.com"),
+        new("chatgpt", "ChatGPT with a key", "ChatGPT", "openai",
+            [("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6.2-sol", "GPT-6.2 Sol, more capable"), ("gpt-6-luna", "GPT-6 Luna, the cheapest"), ("gpt-6.3-astra", "GPT-6.3 Astra, the most capable and the dearest")],
+            "With a key from OpenAI, which is paid by use.", "platform.openai.com"),
+        new("gemini", "Gemini", "Gemini", "gemini",
+            [("gemini-helium", "Helium"), ("gemini-3.8-flash", "3.8 Flash, cheaper"), ("gemini-4-neon", "Neon, more capable"), ("gemini-4-carbon", "Carbon, the most capable and the dearest")],
+            "With a key from Google. A free key has a small limit, can't search the internet, and Google uses what is sent with it to improve its products. A paid key is paid by use, and the AI Pro and Ultra plans include monthly credit for one.", "aistudio.google.com"),
+        new("grok", "Grok", "Grok", "xai",
+            [("grok-4.3", "Grok 4.3"), ("grok-4.7", "Grok 4.7, more capable")],
+            "With a key from xAI, which is paid by use.", "console.x.ai"),
+    ];
+    public static Service? Of(string? id) => All.FirstOrDefault(s => s.Id == id);
+}
+
+/// <summary>What one person has chosen. Keys are encrypted for the Windows user, and are never written anywhere else.</summary>
+internal sealed class AssistantSettings
+{
+    public string? Service { get; set; }
+    public Dictionary<string, string> Models { get; set; } = [];
+    public Dictionary<string, string> Keys { get; set; } = [];
+    public string? Plan { get; set; }
+    public bool Aloud { get; set; } = true;
+    public string? Voice { get; set; }
+    public double Speed { get; set; } = 1;
+    /// <summary>Only when it is called by its name.</summary>
+    public bool ByName { get; set; }
+    public bool Internet { get; set; } = true;
+    /// <summary>What was watched and played may be sent. Off until the person turns it on.</summary>
+    public bool History { get; set; }
+    /// <summary>What is on the screen may be sent. Off until the person turns it on.</summary>
+    public bool Screen { get; set; }
+
+    private string _file = "";
+    public static AssistantSettings Load(string folder, Action<string> log)
+    {
+        var file = Path.Combine(folder, "assistant.json");
+        AssistantSettings? s = null;
+        try { if (File.Exists(file)) s = JsonSerializer.Deserialize<AssistantSettings>(File.ReadAllText(file)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { log($"the settings can't be read: {e.GetType().Name}"); }
+        s ??= new();
+        s._file = file;
+        return s;
+    }
+
+    public void Save(Action<string> log)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            File.WriteAllText(_file + ".new", JsonSerializer.Serialize(this));
+            File.Move(_file + ".new", _file, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"the settings can't be saved: {e.GetType().Name}"); }
+    }
+
+    public string Model(Service s) => Models.GetValueOrDefault(s.Id) ?? s.Models.FirstOrDefault().Id ?? "";
+    /// <summary>It can answer.</summary>
+    public bool Ready => Assist.Service.Of(Service) is { } s && (s.Key is { } key ? Keys.ContainsKey(key) : Plan is not null);
+}

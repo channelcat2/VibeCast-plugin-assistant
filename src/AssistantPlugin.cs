@@ -1,0 +1,230 @@
+using System.Windows;
+using System.Windows.Media;
+using VibeCast.Assist.Minds;
+using VibeCast.Assist.Screens;
+using VibeCast.Core;
+
+namespace VibeCast.Assist;
+
+/// <summary>Somebody to ask what to watch, listen to or play.</summary>
+public sealed class AssistantPlugin : IPlugin
+{
+    /// <summary>For so long a closed conversation goes on where it was when something else is asked.</summary>
+    private static readonly TimeSpan Remembers = TimeSpan.FromMinutes(8);
+    private IPluginHost _host = null!;
+    private AssistantSettings _settings = new();
+    private ChatGptPlan _plan = null!;
+    private Speaker? _speaker;
+    private Talk? _talk;
+    private TalkScreen? _page;
+    private Sentences _sentences = new();
+    private Action? _resume;
+    private DateTime _last;
+    private string _asked = "";
+    private volatile HashSet<string>? _titles;
+
+    internal AssistantSettings Settings => _settings;
+    internal IPluginHost Host => _host;
+    internal ChatGptPlan Plan => _plan;
+    internal Service? Service => Assist.Service.Of(_settings.Service);
+    internal string Who => Service?.Said ?? "";
+    internal bool UsesPlan => Service?.Id == "chatgpt-plan";
+    internal bool Talking { get; private set; }
+
+    public void Start(IPluginHost host)
+    {
+        _host = host;
+        Read();
+        host.ProfileChanged += Changed;
+        _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
+            pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
+        host.AddAssistant(new(Takes, Heard) { Hint = () => _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
+        host.AddSettings(() => SettingsList.Of(this));
+        // Names of films that sound like a question. Read beside everything else, for it is not needed until somebody speaks.
+        _ = Task.Run(() => _titles = [.. Atlas.Shipped.Titles.Select(t => Wording.Bare(t.Name))]);
+    }
+
+    public void Stop()
+    {
+        _host.ProfileChanged -= Changed;
+        _talk?.Stop();
+        _speaker?.Dispose();
+        (_talk, _speaker) = (null, null);
+    }
+
+    private void Read() => _settings = AssistantSettings.Load(_host.ProfileData, _host.Log);
+    internal void Save() => _settings.Save(_host.Log);
+    private void Changed() { Forget(); PlanModels = []; Read(); }
+
+    /// <summary>The next question begins a new conversation. Needed whenever somebody else answers, or it is told something else.</summary>
+    internal void Forget() { _talk?.Stop(); _talk = null; Hush(); }
+
+    // ---- What is said ----
+
+    private bool Takes(string heard)
+    {
+        if (!_settings.Ready) return false;
+        if (_page is not null) return true;
+        return _settings.ByName ? Wording.Plain(heard).Called : Wording.IsWish(heard, t => _titles?.Contains(t) == true);
+    }
+
+    private void Heard(string words, Action? resume)
+    {
+        var before = _resume;
+        _resume = resume ?? before;
+        Ask(Wording.Plain(words).Words);
+    }
+
+    internal async void Ask(string words, string note = "")
+    {
+        Hush();
+        if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) _talk = null;
+        if (_page is null)
+        {
+            var page = _page = new TalkScreen(this, _host, _host.Playing);
+            _host.ShowOver(page, () => Closed(page));
+        }
+        _asked = words;
+        _sentences = new();
+        _page.Ask(words);
+        _last = DateTime.UtcNow;
+        Talk talk;
+        var page0 = _page;
+        try
+        {
+            if (UsesPlan && PlanModels.Length == 0) await LoadPlanModels();
+            if (_page != page0 || _asked != words) return;
+            talk = _talk ??= Begin();
+        }
+        catch (Trouble e) { if (_page == page0 && _asked == words) page0.Ended(e); return; }
+        // The app is named only when they let it see the screen.
+        string? app = null;
+        if (_settings.Screen) app = (await _host.Guide.Now()).App;
+        if (_talk == talk && _page is not null && _asked == words) await talk.Ask(words, Briefing.Around(DateTime.Now, app) + note);
+    }
+
+    private Talk Begin()
+    {
+        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do };
+        var talk = new Talk(Mind(), tools);
+        bool Now() => _talk == talk && _page is not null;
+        tools.Shows += s => { if (Now()) _page!.Show(s); };
+        tools.Offers += r => { if (Now()) _page!.Offer(r); };
+        tools.Refused += w => { if (Now()) _page!.Refuse(w); };
+        talk.Doing += d => { if (Now()) _page!.Doing(d); };
+        talk.Says += t => { if (!Now()) return; _page!.Write(t); if (_settings.Aloud) foreach (var s in _sentences.Add(t)) Speak(s); };
+        talk.Ended += e =>
+        {
+            _last = DateTime.UtcNow;
+            if (!Now()) return;
+            if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
+            _page!.Ended(e);
+        };
+        return talk;
+    }
+
+    /// <summary>Which models the plan of the person has. Asked for once, and again after a sign-in.</summary>
+    internal (string Id, string Name)[] PlanModels { get; private set; } = [];
+    internal async Task LoadPlanModels() => PlanModels = [.. await _plan.Models(CancellationToken.None)];
+
+    private IMind Mind()
+    {
+        var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
+        var brief = new Brief(Briefing.Text, Toolbox.All(_host.Guide.Genres), _settings.Internet);
+        var model = _settings.Model(service) is { Length: > 0 } m ? m : PlanModels.FirstOrDefault().Id ?? throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
+        var key = "";
+        if (service.Key is { } name) key = (_settings.Keys.TryGetValue(name, out var kept) ? _host.Unprotect(kept) : null) ?? throw new Trouble($"There is no key for {service.Said} yet. Add it in the settings.", true);
+        var other = Environment.GetEnvironmentVariable("VIBECAST_ASSISTANT"); // A stand-in on this PC, for tests.
+        if (other?.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) != true) other = null;
+        return service.Id switch
+        {
+            "claude" => new Claude(key, model, brief, other),
+            "gemini" => new Gemini(key, model, brief, other ?? Gemini.Address),
+            "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = "low" }, model, brief),
+            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _plan.Key) { Plan = true, Effort = "low" }, model, brief),
+            _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
+        };
+    }
+
+    // ---- Aloud ----
+
+    private void Speak(string sentence)
+    {
+        if (_speaker is null)
+        {
+            _speaker = new(_host.Log);
+            _speaker.Talks += on => _host.Later(() => { Talking = on; _page?.Talks(on); });
+        }
+        (_speaker.Voice, _speaker.Speed) = (_settings.Voice, _settings.Speed);
+        _speaker.Say(sentence);
+    }
+    internal void Hush() { _speaker?.Hush(); Talking = false; }
+    internal void TrySpeech() { Hush(); Speak("This is how I sound. What are you in the mood for?"); }
+
+    // ---- What the page does ----
+
+    internal void Used() => _last = DateTime.UtcNow;
+    internal void StopAnswer() { Hush(); _talk?.Stop(); }
+    internal void Again() => Ask(_asked);
+    internal bool LimitReached(Trouble? t) => UsesPlan && t?.Message.Contains("no usage left", StringComparison.Ordinal) == true;
+    internal void ShowSettings() { _host.ShowOver(null); _host.ShowSettings("Assistant"); }
+    internal void Fresh() { Forget(); _host.ShowOver(null); Write(); }
+
+    internal void Write() => _host.Write($"Ask {Who}", "Say what you're in the mood for, or ask something. The microphone button works here too.", "", 300, words =>
+    {
+        if (string.IsNullOrWhiteSpace(words)) return Task.FromResult<string?>("Write something first.");
+        _host.Later(() => Ask(words.Trim()));
+        return Task.FromResult<string?>(null);
+    });
+
+    internal void Allow(string what)
+    {
+        var history = what == "history";
+        _host.ShowMenu(() =>
+        [
+            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)"); }) { Icon = MenuIcons.Check, Help = history ? SettingsList.HistoryHelp(Who) : SettingsList.ScreenHelp(Who) },
+            new("Not now", () => { }) { Icon = MenuIcons.Leave, Help = "Nothing changes. You can allow it later in the settings." },
+        ], history ? $"Send what you watched to {Who}?" : $"Send what's on the screen to {Who}?");
+    }
+
+    internal void Menu(Pick p) => _host.ShowMenu(() =>
+    {
+        var all = new List<MenuItem>();
+        if (p.Plays) all.Add(new("Play", () => _ = Do(p, "play"), Then.Leave) { Icon = MenuIcons.Play });
+        if (!p.Plays || p.Kind == PickKind.Film) all.Add(new("Open its page", () => _ = Do(p, "page"), Then.Leave) { Icon = MenuIcons.About });
+        if (_host.Guide.HasQueue) all.Add(new("Add to queue", () => _ = Do(p, "queue")) { Icon = MenuIcons.Rows });
+        all.Add(new("More like this", () => Ask($"More like “{p.Title}”")) { Icon = MenuIcons.Plus });
+        return all;
+    }, p.Title);
+
+    /// <summary>What OK does: films and series open their page, and the rest starts.</summary>
+    internal void Choose(Pick p) => _ = Do(p, p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
+
+    internal async Task<string?> Do(Pick p, string how)
+    {
+        if (how == "queue")
+        {
+            var no = await _host.Guide.Queue(p);
+            if (no is not null) _host.Tell("Assistant", no, MenuIcons.About);
+            return no;
+        }
+        // Whatever was paused is left for this, so it stays paused.
+        _resume = null;
+        _host.ShowOver(null);
+        var wrong = how == "play" ? await _host.Guide.Play(p) : await _host.Guide.Open(p);
+        if (wrong is not null) _host.Tell("Assistant", wrong, MenuIcons.About);
+        return wrong;
+    }
+
+    private void Closed(TalkScreen page)
+    {
+        if (_page != page) return;
+        _page = null;
+        _last = DateTime.UtcNow;
+        StopAnswer();
+        var resume = _resume;
+        _resume = null;
+        resume?.Invoke();
+    }
+}

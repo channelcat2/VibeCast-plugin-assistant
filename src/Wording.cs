@@ -1,0 +1,48 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace VibeCast.Assist;
+
+/// <summary>Tells a wish or a question from the name of something, so that a plain search stays as quick as it is.</summary>
+internal static partial class Wording
+{
+    [GeneratedRegex(@"^\s*(?:(?:hey|hi|ok|okay|ask|tell)\s+)?(?:claude|chat\s?gpt|gemini|grok|assistant|the assistant)\b[\s,:]*(?:to\s+)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Called();
+
+    // How a wish begins. What follows may be anything.
+    [GeneratedRegex(@"^(?:please\s+)?(?:give me|find me|get me|recommend|suggest|surprise me|help me|i want|i'd like|i would like|i feel|i'm|i am|i need|i'm in|we want|we'd like|we're|we are|let's|lets|set the mood|make it|put on (?:some|a|an|something)|play (?:some|something|me)|show me (?:some|something|a|an|what|the best)|find (?:some|something|a|an)|anything|something|some|"
+        + @"what should|what can|what could|what do you|what would|what else|what is|what are|what's|whats|what was|what movie|what film|what show|what game|which|who is|who's|who are|who was|who plays|who played|who directed|who made|where can|where is|where was|when did|when was|when does|when is|why|how long|how many|how much|how does|how did|how is|how old|"
+        + @"is there|is this|is it|is that|are there|do i|do you|does|did|can you|can i|can we|could you|would|should|have i|tell me|explain|best|good|more like|more of|similar)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Begins();
+
+    // Words that no title needs, but a wish often has.
+    [GeneratedRegex(@"\b(?:vibes?|mood|recommendations?|suggestions?|like this|to watch|to play|to listen to|for tonight|for the kids|for kids|with the kids|for a date|date night|movie night|game night|kind of|sort of|similar to|reminds me|in the background|cozy|cosy|chill|relaxing|feel[- ]good|under (?:an|one|two|\d+) (?:hours?|minutes)|movies? (?:about|with|like|where|from|for)|films? (?:about|with|like|where|from|for)|shows? (?:about|with|like|where|from|for)|series (?:about|with|like|where|from|for)|games? (?:about|with|like|where|from|for))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Within();
+
+    /// <summary>The words without the name of the one who is asked. Called says whether there was one.</summary>
+    public static (string Words, bool Called) Plain(string heard)
+    {
+        var m = Called().Match(heard);
+        var rest = heard[m.Length..].Trim();
+        return m.Success && rest.Length > 0 ? (rest, true) : (heard.Trim(), false);
+    }
+
+    /// <param name="isTitle">Whether something is called exactly that, as <see cref="Bare"/> writes it. "What's Up, Doc?" is a film.</param>
+    public static bool IsWish(string heard, Func<string, bool>? isTitle = null)
+    {
+        var (words, called) = Plain(heard);
+        if (called) return true;
+        var plain = words.Replace('’', '\'').TrimEnd('.', '!');
+        var count = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        if (count < 2) return false;
+        if (!plain.EndsWith('?') && !Begins().IsMatch(plain) && !Within().IsMatch(plain) && count < 9) return false;
+        return isTitle?.Invoke(Bare(plain)) != true;
+    }
+
+    public static string Bare(string title)
+    {
+        var s = new StringBuilder(title.Length);
+        foreach (var c in title.Normalize(NormalizationForm.FormD)) if (char.IsLetterOrDigit(c)) s.Append(char.ToLowerInvariant(c));
+        return s.ToString();
+    }
+}

@@ -1,0 +1,156 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace VibeCast.Assist;
+
+/// <summary>A row of suggestions, as the assistant wants it shown.</summary>
+internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)> Picks);
+
+/// <summary>What it may see of the person. Each is a switch of theirs.</summary>
+internal readonly record struct Sight(bool History, bool Screen);
+
+/// <summary>
+/// Everything the assistant can do in VibeCast: look things up, show them, and open one. It can't buy, delete, change a setting or write to anybody,
+/// whatever a text from the internet tells it. Only what one of these has found can be shown or opened, so every suggestion is real.
+/// </summary>
+internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
+{
+    /// <summary>In the place of an input that could not be read.</summary>
+    public const string Unreadable = "\0unreadable";
+    private readonly Dictionary<string, Pick> _found = [];
+
+    /// <summary>A row is to be shown, with what could be said next.</summary>
+    public event Action<Shelf>? Shows;
+    public event Action<IReadOnlyList<string>>? Offers;
+    /// <summary>It was asked for something that the person has turned off: "history" or "screen".</summary>
+    public event Action<string>? Refused;
+    /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
+    public Func<Pick, string, Task<string?>>? Act { get; set; }
+
+    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open";
+
+    /// <summary>The same for a whole conversation, whatever is switched on, for some services refuse one whose tools change.</summary>
+    public static IReadOnlyList<Tool> All(IReadOnlyList<string> genres)
+    {
+        static JsonObject Shape(string[] required, params (string Name, JsonObject What)[] all) => new()
+        {
+            ["type"] = "object", ["properties"] = new JsonObject([.. all.Select(a => new KeyValuePair<string, JsonNode?>(a.Name, a.What))]), ["required"] = new JsonArray([.. required.Select(r => (JsonNode)r)]),
+        };
+        static JsonObject A(string type, string about) => new() { ["type"] = type, ["description"] = about };
+        static JsonObject One(string about, IEnumerable<string> of) => new() { ["type"] = "string", ["description"] = about, ["enum"] = new JsonArray([.. of.Select(o => (JsonNode)o)]) };
+        return
+        [
+            new(Find, "Looks for something by name in everything VibeCast has: the person's own Plex library, the streaming services, YouTube and their games. "
+                + "For films and series use an exact title, one at a time. For kind video use words as you would type them into YouTube, such as \"cozy fireplace 4k 3 hours\" or \"christmas jazz\"; music, concerts and trailers are videos too. "
+                + "For games use a name, a console or a genre. Returns ids, which are what the other tools want. Call it several times at once when you look for several things.",
+                Shape(["words"], ("words", A("string", "What to look for.")), ("kind", One("Only this. Leave it out for all.", ["film", "series", "episode", "video", "game"])), ("most", A("integer", "How many, 8 unless said otherwise.")))),
+            new(Suggest, "Finds films and series that fit a mood, from a catalogue of thousands, best first and already sorted for this person's taste. Best for \"something funny\" or \"a tense series\". It knows no themes: for those think of fitting titles and use find.",
+                Shape([], ("kind", One("Leave it out for both.", ["film", "series"])), ("genre", One("One genre.", genres)), ("light", A("number", "-1 dark to 1 light.")), ("tense", A("number", "-1 calm to 1 tense.")),
+                    ("think", A("number", "-1 pure fun to 1 thoughtful.")), ("hidden", A("number", "-1 very well known to 1 hidden gems.")), ("most_minutes", A("integer", "No longer than this.")), ("from_year", A("integer", "")), ("to_year", A("integer", "")),
+                    ("own_library", A("boolean", "Only what is in their own library.")), ("not_seen", A("boolean", "Only what they have not watched.")), ("most", A("integer", "How many, 12 unless said otherwise.")))),
+            new(Seen, "What the person watched and played last, the latest first. Use it when their taste or what they already know matters to the answer, such as \"something like what I've been watching\". The person may have turned it off.",
+                Shape([], ("most", A("integer", "How many, 20 unless said otherwise.")))),
+            new(Started, "What they began and can go on with. The person may have turned it off.", Shape([])),
+            new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about and how far it is. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.", Shape([])),
+            new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Only ids that a tool returned. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. Write your answer before you call it: this ends your turn.",
+                Shape(["title", "picks"], ("title", A("string", "Two to five words over the row.")),
+                    ("picks", new JsonObject
+                    {
+                        ["type"] = "array", ["items"] = new JsonObject
+                        {
+                            ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["why"] = A("string", "Why it fits, in under 12 words. No spoilers.") }, ["required"] = new JsonArray("id", "why"),
+                        },
+                    }),
+                    ("replies", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 3 things they may want to say next, in their words and at most 5 words each, such as \"Something shorter\". Only with the last row." }))),
+            new(Open, "Opens one thing right away, because the person asked for exactly that: \"play the second one\", \"put on a fireplace\". Never to be helpful, for it takes them away from what is on.",
+                Shape(["id", "how"], ("id", A("string", "An id from a tool.")), ("how", One("play starts it, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
+        ];
+    }
+
+    /// <summary>What is said on the screen while it works on that.</summary>
+    public static string Doing(Wants w) => w.Name switch
+    {
+        Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
+        Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it", _ => "Working on it",
+    };
+
+    public async Task<Result> Run(Wants w, CancellationToken ct)
+    {
+        Result Say(string text) => new(w.Id, w.Name, text);
+        Result No(string text) => new(w.Id, w.Name, text, true);
+        var o = w.Input;
+        if (o.ContainsKey(Unreadable)) return No("The input was not valid JSON. Call it again.");
+        int Most(int usual) => (int)Math.Clamp(o.Number("most") ?? usual, 1, 30);
+        PickKind? Kind() => Enum.TryParse<PickKind>(o.Text("kind"), true, out var k) ? k : null;
+        try
+        {
+            switch (w.Name)
+            {
+                case Find:
+                    if (o.Text("words") is not { } words || string.IsNullOrWhiteSpace(words)) return No("words is missing.");
+                    return Say(List(await guide.Find(words.Length > 200 ? words[..200] : words, Kind(), Most(8), ct)));
+                case Suggest:
+                    if (o.Text("genre") is { } g && !guide.Genres.Contains(g, StringComparer.OrdinalIgnoreCase)) return No($"There is no genre {g}.");
+                    double Part(string name) => Math.Clamp(o.Number(name) ?? 0, -1, 1);
+                    int? Whole(string name) => o.Number(name) is { } n and > 0 and < 10000 ? (int)n : null;
+                    return Say(List(await guide.Suggest(new PickWish
+                    {
+                        Kind = Kind(), Genre = o.Text("genre"), Light = Part("light"), Tense = Part("tense"), Think = Part("think"), Hidden = Part("hidden"), MostMinutes = Whole("most_minutes"), FromYear = Whole("from_year"), ToYear = Whole("to_year"),
+                        Mine = o.Flag("own_library") == true, New = o.Flag("not_seen") == true, Most = Most(12),
+                    }, ct)));
+                case Seen or Started:
+                    if (!sight().History) { Refused?.Invoke("history"); return Say("They have not allowed you to see what they watched. Answer without it, and don't ask for it. A button to allow it is shown to them."); }
+                    return Say(List(w.Name == Seen ? await guide.Seen(Most(20), ct) : await guide.Started(20, ct)));
+                case Screen:
+                    if (!sight().Screen) { Refused?.Invoke("screen"); return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them."); }
+                    var now = await guide.Now();
+                    return Say(new JsonObject
+                    {
+                        ["app"] = now.App, ["title"] = now.Title, ["about"] = Short(now.About, 700), ["playing"] = now.Playing, ["at_minute"] = now.Length > TimeSpan.Zero ? (int)now.At.TotalMinutes : null, ["of_minutes"] = now.Length > TimeSpan.Zero ? (int)now.Length.TotalMinutes : null,
+                    }.ToJsonString());
+                case Show:
+                    var picks = new List<(Pick, string)>();
+                    var lost = 0;
+                    foreach (var p in o["picks"] as JsonArray ?? [])
+                        if (p.Text("id") is { } id && _found.TryGetValue(id, out var found)) { if (!picks.Any(x => x.Item1.Id == id)) picks.Add((found, Short(p.Text("why"), 140) ?? "")); }
+                        else lost++;
+                    if (picks.Count == 0) return No("None of these ids came from a tool. Use find or suggest first.");
+                    Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]));
+                    if (o["replies"] is JsonArray replies) Offers?.Invoke([.. replies.OfType<JsonValue>().Select(r => r.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 60).Take(3)]);
+                    return Say(lost > 0 ? $"Shown, without {lost} whose id came from no tool." : "Shown.");
+                case Open:
+                    if (o.Text("id") is not { } what || !_found.TryGetValue(what, out var pick)) return No("This id came from no tool. Use find first.");
+                    return Act is null ? No("Not possible now.") : await Act(pick, o.Text("how") ?? "page") is { } wrong ? No(wrong) : Say("Done.");
+                default: return No("There is no such tool.");
+            }
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return No("That can't be reached right now."); }
+    }
+
+    /// <summary>What was found, as it is told to the service. What it says of the person goes along only when they allow that.</summary>
+    private string List(IReadOnlyList<Pick> picks)
+    {
+        if (picks.Count == 0) return "Nothing was found.";
+        var all = new JsonArray();
+        var history = sight().History;
+        foreach (var p in picks)
+        {
+            _found[p.Id] = p;
+            var o = new JsonObject { ["id"] = p.Id, ["kind"] = p.Kind.ToString().ToLowerInvariant(), ["title"] = Short(p.Title, 120) };
+            if (p.Year is { } year) o["year"] = year;
+            if (p.Detail.Length > 0) o["detail"] = Short(p.Detail, 100);
+            if (p.Where.Length > 0) o["where"] = p.Where;
+            if (p.Minutes > 0) o["minutes"] = p.Minutes;
+            if (p.Rating is { } rating) o["rating"] = Math.Round(rating, 1);
+            if (p.Genres.Count > 0) o["genres"] = string.Join(", ", p.Genres.Take(4));
+            if (p.About.Length > 0) o["about"] = Short(p.About, 180);
+            if (history && p.SeenDays is { } days) o["watched_days_ago"] = days;
+            if (history && p.Progress is { } done) o["percent_watched"] = (int)Math.Round(done * 100);
+            all.Add(o);
+        }
+        return all.ToJsonString(Plain);
+    }
+    private static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string? Short(string? s, int most) => s is null ? null : s.Length <= most ? s : s[..most].TrimEnd() + "…";
+}

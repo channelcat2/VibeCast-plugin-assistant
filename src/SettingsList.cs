@@ -1,0 +1,114 @@
+using System.Windows;
+using VibeCast.Assist.Minds;
+
+namespace VibeCast.Assist;
+
+/// <summary>The section of the assistant in the settings.</summary>
+internal static class SettingsList
+{
+    public static string HistoryHelp(string who) => $"Titles you watched and games you played, with when that was and how far you got, are sent to {(who.Length > 0 ? who : "the one who answers")} when a question needs them. Nothing else of your history is sent, and you can turn it off at any time.";
+    public static string ScreenHelp(string who) => $"The name of the app you are in is sent to {(who.Length > 0 ? who : "the one who answers")} with each question, and the title that is on, its description and how far it is when a question is about it. No picture of the screen is ever sent.";
+
+    public static IEnumerable<Option> Of(AssistantPlugin a)
+    {
+        const string who = "Who answers", how = "How it answers", sees = "What it may see";
+        var (host, s) = (a.Host, a.Settings);
+        void Set(Action change, bool fresh = false) { change(); a.Save(); if (fresh) a.Forget(); }
+        yield return new(who, MenuIcons.Person, "Answered by", () => a.Service?.About ?? "Choose one. Each needs an account of your own there. You can change it at any time, and your keys stay until you remove them.")
+        {
+            Value = () => a.Service?.Name ?? "Nobody yet", Choices = () => ["Nobody", .. Service.All.Select(x => x.Name)], At = () => Array.FindIndex(Service.All, x => x.Id == s.Service) + 1,
+            Pick = i => Set(() => s.Service = i == 0 ? null : Service.All[i - 1].Id, true),
+        };
+        if (a.Service is { } service)
+        {
+            if (service.Key is { } key)
+            {
+                async void Take(string text)
+                {
+                    text = text.Trim();
+                    if (text.Length is < 16 or > 400 || text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) { host.Tell("Assistant", "That doesn't look like a key. Copy only the key itself.", MenuIcons.About); return; }
+                    Set(() => s.Keys[key] = host.Protect(text), true);
+                    host.Tell("Assistant", $"The key for {service.Said} is saved.", MenuIcons.Check);
+                    if (service.Id == "claude" && await Claude.Try(text, CancellationToken.None) is { } wrong) host.Tell("Assistant", wrong, MenuIcons.About);
+                }
+                yield return new(who, MenuIcons.Save, "Paste the key", () => $"Make a key at {service.Where}, copy it on this PC, and choose this. It is encrypted for your Windows account and sent to nobody but {service.Said}.{(s.Keys.ContainsKey(key) ? " There is one already, which this replaces." : "")}")
+                {
+                    Value = () => s.Keys.ContainsKey(key) ? "Saved" : "None yet",
+                    Do = () =>
+                    {
+                        string text;
+                        try { text = Clipboard.GetText(); }
+                        catch (System.Runtime.InteropServices.COMException) { text = ""; }
+                        if (text.Length == 0) host.Tell("Assistant", "Nothing is copied. Copy the key first.", MenuIcons.About); else Take(text);
+                    },
+                };
+                yield return new(who, MenuIcons.Leave, "Open its website", () => $"Opens {service.Where} in the browser of this PC, where keys are made and paid for.") { Do = () => ChatGptPlan.Browse($"https://{service.Where}") };
+                if (s.Keys.ContainsKey(key)) yield return new(who, MenuIcons.Trash, "Remove the key", () => $"Deletes the key for {service.Said} from this PC. On {service.Where} it stays until you delete it there.") { Do = () => Set(() => s.Keys.Remove(key), true) };
+            }
+            else
+            {
+                async void SignIn()
+                {
+                    try
+                    {
+                        var hostId = await HostId(host);
+                        await a.Plan.SignIn(hostId, ChatGptPlan.Browse, CancellationToken.None);
+                        a.Forget();
+                        await a.LoadPlanModels();
+                        host.Tell("You're using your ChatGPT plan", "Questions to the assistant count towards it. You can see and limit that under Manage usage.", MenuIcons.Check);
+                    }
+                    catch (Trouble e) { host.Tell("Assistant", e.Message, MenuIcons.About); }
+                    catch (OperationCanceledException) { host.Tell("Assistant", "The sign-in took too long. Try again.", MenuIcons.About); }
+                }
+                yield return new(who, MenuIcons.Person, "Continue with ChatGPT", () => "Use your ChatGPT plan. This opens OpenAI's own page in the browser of this PC, where you sign in and allow it. VibeCast never sees your password.") { Value = () => s.Plan is null ? "Not signed in" : "Using ChatGPT plan", Do = SignIn };
+                if (s.Plan is not null)
+                {
+                    yield return new(who, MenuIcons.About, "Manage usage", () => "Opens chatgpt.com in the browser of this PC, where you see what your plan has left and can set a limit for VibeCast.") { Do = () => ChatGptPlan.Browse(ChatGptPlan.Usage) };
+                    yield return new(who, MenuIcons.Leave, "Sign out", () => "VibeCast forgets the sign-in, and ChatGPT is told so.") { Do = async () => { a.Forget(); await a.Plan.SignOut(); } };
+                }
+            }
+            var models = service.Key is null ? a.PlanModels : service.Models;
+            if (models.Length > 0)
+                yield return new(who, MenuIcons.Chip, "Model", () => "More capable ones think of better things, but are slower and use up more. A question costs from a fraction of a cent to a few cents.")
+                {
+                    Value = () => models.FirstOrDefault(m => m.Id == s.Model(service)).Name ?? models[0].Name, Choices = () => [.. models.Select(m => m.Name)], At = () => Math.Max(0, Array.FindIndex(models, m => m.Id == s.Model(service))),
+                    Pick = i => Set(() => s.Models[service.Id] = models[i].Id, true),
+                };
+        }
+        yield return new(how, MenuIcons.Microphone, "When it answers", () => "Titles, apps and commands such as “pause” are always done by VibeCast itself, at once. With “Wishes and questions” the assistant answers whatever is more than that, such as “something funny for tonight”.")
+        {
+            Value = () => s.ByName ? "When called by name" : "Wishes and questions", Choices = () => ["Wishes and questions", "When called by name"], At = () => s.ByName ? 1 : 0, Pick = i => Set(() => s.ByName = i == 1),
+        };
+        yield return new(how, MenuIcons.Sound, "Read answers aloud", () => "With a voice of Windows, on this PC. Any button of the microphone or Pause makes it quiet.") { On = () => s.Aloud, Do = () => { Set(() => s.Aloud = !s.Aloud); if (!s.Aloud) a.Hush(); } };
+        if (s.Aloud)
+        {
+            var voices = Speaker.Voices;
+            if (voices.Count > 0)
+                yield return new(how, MenuIcons.Person, "Voice", () => "Windows can get more voices under Settings > Time & language > Speech.")
+                {
+                    Value = () => voices.FirstOrDefault(v => v.Id == s.Voice).Name ?? "Standard", Choices = () => ["Standard", .. voices.Select(v => v.Name)], At = () => voices.ToList().FindIndex(v => v.Id == s.Voice) + 1,
+                    Pick = i => { Set(() => s.Voice = i == 0 ? null : voices[i - 1].Id); a.TrySpeech(); },
+                };
+            double[] speeds = [0.85, 1, 1.15, 1.3, 1.5];
+            yield return new(how, MenuIcons.Clock, "Speed of the voice", () => "How fast it speaks.")
+            {
+                Value = () => $"{s.Speed:0.##}×", Choices = () => [.. speeds.Select(x => $"{x:0.##}×")], At = () => Math.Max(0, Array.IndexOf(speeds, s.Speed)), Pick = i => { Set(() => s.Speed = speeds[i]); a.TrySpeech(); },
+            };
+        }
+        yield return new(sees, MenuIcons.Clock, "What I watched and played", () => HistoryHelp(a.Who)) { On = () => s.History, Do = () => Set(() => s.History = !s.History) };
+        yield return new(sees, MenuIcons.Screen, "What's on the screen", () => ScreenHelp(a.Who)) { On = () => s.Screen, Do = () => Set(() => s.Screen = !s.Screen) };
+        yield return new(sees, MenuIcons.Wifi, "Search the internet", () => $"Lets it look up what is new and what it isn't sure of. {(a.Service?.Id == "gemini" ? "Works only with a paid key." : a.Service?.Id is "claude" or "chatgpt" ? "Each search costs one cent on top." : a.Service?.Id == "grok" ? "Each search costs half a cent on top." : "")}") { On = () => s.Internet, Do = () => Set(() => s.Internet = !s.Internet, true) };
+        yield return new(sees, MenuIcons.About, "What is always sent", () => $"Your words, the time, and the titles that VibeCast finds for them, with their descriptions and whether they are in your library. Suggestions are sorted for your taste on this PC, and your history isn't sent for that. It can't buy, delete or change anything, or write to anybody.");
+    }
+
+    /// <summary>Tells ChatGPT that it is the same PC the next time. A random number that says nothing else.</summary>
+    private static async Task<string> HostId(IPluginHost host)
+    {
+        var file = System.IO.Path.Combine(host.Data, "host-id.txt");
+        if (System.IO.File.Exists(file) && await System.IO.File.ReadAllTextAsync(file) is { Length: > 20 } id) return id.Trim();
+        id = $"urn:uuid:{Guid.NewGuid()}";
+        System.IO.Directory.CreateDirectory(host.Data);
+        await System.IO.File.WriteAllTextAsync(file, id);
+        return id;
+    }
+}
