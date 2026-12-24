@@ -47,6 +47,7 @@ internal static class SettingsList
                 };
                 if (s.Keys.ContainsKey(key)) yield return new(who, MenuIcons.Trash, "Remove the key", () => $"Deletes the key for {service.Said} from this PC. On {service.Where} it stays until you delete it there.") { Do = () => Set(() => s.Keys.Remove(key), true) };
             }
+            else if (service.From is { } from) foreach (var o in from.Options(who)) yield return o;
             else
             {
                 async void SignIn()
@@ -72,7 +73,7 @@ internal static class SettingsList
                     yield return new(who, MenuIcons.Leave, "Sign out", () => "VibeCast forgets the sign-in, and ChatGPT is told so.") { Do = async () => { a.Forget(); await a.Plan.SignOut(); } };
                 }
             }
-            var models = service.Key is null ? a.PlanModels : service.Models;
+            var models = service.Key is null && service.From is null ? a.PlanModels : service.Models;
             if (models.Length > 0)
                 yield return new(who, MenuIcons.Chip, "Model", () => "More capable ones think of better things, but are slower and use up more. A question costs from a fraction of a cent to a few cents.")
                 {

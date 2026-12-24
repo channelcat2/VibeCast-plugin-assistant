@@ -7,7 +7,13 @@ namespace VibeCast.Assist;
 /// <param name="Key">Under which its key is kept. Null when it is signed in to instead.</param>
 internal sealed record Service(string Id, string Name, string Said, string? Key, (string Id, string Name)[] Models, string About, string Where)
 {
-    public static readonly Service[] All =
+    /// <summary>Brought by another plugin.</summary>
+    public Answerer? From { get; init; }
+    public static Service[] All { get; private set; } = [];
+    public static void Bring(Answerer a) => All = [.. All.Where(s => s.Id != a.Id), new(a.Id, a.Name, a.Said, null, a.Models, a.About, "") { From = a }];
+    public static void OnlyOwn() => All = Own;
+    static Service() => All = Own;
+    private static readonly Service[] Own =
     [
         new("claude", "Claude", "Claude", "claude",
             [("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6, cheaper"), ("claude-haiku-5-5", "Haiku 5.5, fast and by far the cheapest"), ("claude-fable-5-2", "Fable 5.2, the most capable and the dearest")],
@@ -97,5 +103,5 @@ internal sealed class AssistantSettings
     /// <summary>A stand-in for the services on this PC, for tests: see tools/standin.py. It gets no key.</summary>
     public static readonly string? Standin = Environment.GetEnvironmentVariable("VIBECAST_ASSISTANT") is { } s && s.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) ? s : null;
     /// <summary>It can answer.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool Ready => Standin is not null && Service is not null || Assist.Service.Of(Service) is { } s && (s.Key is { } key ? Keys.ContainsKey(key) : Plan is not null);
+    [System.Text.Json.Serialization.JsonIgnore] public bool Ready => Standin is not null && Service is not null || Assist.Service.Of(Service) is { } s && (s.From is { } from ? from.Ready() : s.Key is { } key ? Keys.ContainsKey(key) : Plan is not null);
 }

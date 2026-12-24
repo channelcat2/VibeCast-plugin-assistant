@@ -25,6 +25,8 @@ internal sealed class Talk
     public event Action<Trouble?>? Ended;
 
     public void Stop() => _stop?.Cancel();
+    /// <summary>The conversation is over.</summary>
+    public void Close() { Stop(); (_mind as IDisposable)?.Dispose(); }
 
     /// <summary>The words of the person, and with <paramref name="around"/> what goes along with them, such as the time of day.</summary>
     public async Task Ask(string words, string around, byte[]? sound = null)

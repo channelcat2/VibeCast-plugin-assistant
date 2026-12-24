@@ -9,7 +9,7 @@ using VibeCast.Core;
 namespace VibeCast.Assist;
 
 /// <summary>Somebody to ask what to watch, listen to or play.</summary>
-public sealed class AssistantPlugin : IPlugin
+public sealed class AssistantPlugin : IPlugin, IAnswerers
 {
     /// <summary>For so long a closed conversation goes on where it was when something else is asked.</summary>
     private static readonly TimeSpan Remembers = TimeSpan.FromMinutes(8);
@@ -45,15 +45,19 @@ public sealed class AssistantPlugin : IPlugin
         host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
+        Assist.Service.OnlyOwn();
+        host.Provide<IAnswerers>(this);
         // Names of films that sound like a question. Read beside everything else, for it is not needed until somebody speaks.
         _ = Task.Run(() => _titles = [.. Atlas.Shipped.Titles.Select(t => Wording.Bare(t.Name))]);
     }
+
+    void IAnswerers.Add(Answerer a) => Assist.Service.Bring(a);
 
     public void Stop()
     {
         _host.ProfileChanged -= Changed;
         StopKeys();
-        _talk?.Stop();
+        _talk?.Close();
         _speaker?.Dispose();
         (_talk, _speaker) = (null, null);
     }
@@ -63,7 +67,7 @@ public sealed class AssistantPlugin : IPlugin
     private void Changed() { StopKeys(); Forget(); PlanModels = []; Read(); }
 
     /// <summary>The next question begins a new conversation. Needed whenever somebody else answers, or it is told something else.</summary>
-    internal void Forget() { _talk?.Stop(); _talk = null; Hush(); }
+    internal void Forget() { _talk?.Close(); _talk = null; Hush(); }
 
     // ---- What is said ----
 
@@ -84,7 +88,7 @@ public sealed class AssistantPlugin : IPlugin
     internal async void Ask(string words, string note = "", byte[]? sound = null)
     {
         Hush();
-        if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) _talk = null;
+        if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) { _talk?.Close(); _talk = null; }
         if (_page is null)
         {
             var page = _page = new TalkScreen(this, _host, _host.Playing);
@@ -153,6 +157,7 @@ public sealed class AssistantPlugin : IPlugin
         var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
         var brief = new Brief(Briefing.Text, Toolbox.All(_host.Guide.Genres), _settings.Internet);
         var model = _settings.Model(service) is { Length: > 0 } m ? m : PlanModels.FirstOrDefault().Id ?? throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
+        if (service.From is { } from) return from.Ready() ? from.Begin(brief, model) : throw new Trouble($"{service.Name} isn't ready. See the settings of the assistant.", true);
         var (key, other) = ("", AssistantSettings.Standin);
         if (other is not null) key = "stand-in";
         else if (service.Key is { } name) key = (_settings.Keys.TryGetValue(name, out var kept) ? _host.Unprotect(kept) : null) ?? throw new Trouble($"There is no key for {service.Said} yet. Add it in the settings.", true);
