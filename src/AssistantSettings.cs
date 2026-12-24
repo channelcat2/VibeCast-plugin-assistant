@@ -34,6 +34,8 @@ internal sealed class AssistantSettings
     public Dictionary<string, string> Models { get; set; } = [];
     public Dictionary<string, string> Keys { get; set; } = [];
     public string? Plan { get; set; }
+    /// <summary>Was told once that the ChatGPT plan is used. OpenAI wants that said at the first sign-in, and not again.</summary>
+    public bool PlanTold { get; set; }
     public bool Aloud { get; set; } = true;
     public string? Voice { get; set; }
     public double Speed { get; set; } = 1;

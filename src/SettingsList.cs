@@ -55,6 +55,9 @@ internal static class SettingsList
                         await a.Plan.SignIn(hostId, ChatGptPlan.Browse, CancellationToken.None);
                         a.Forget();
                         await a.LoadPlanModels();
+                        if (s.PlanTold) return;
+                        s.PlanTold = true;
+                        s.Save(host.Log);
                         host.Tell("You're using your ChatGPT plan", "Questions to the assistant count towards it. You can see and limit that under Manage usage.", MenuIcons.Check);
                     }
                     catch (Trouble e) { host.Tell("Assistant", e.Message, MenuIcons.About); }
