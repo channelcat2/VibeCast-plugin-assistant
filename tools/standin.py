@@ -1,0 +1,142 @@
+"""
+A stand-in for the services, for tests on this PC: it answers like Claude, ChatGPT, Grok or Gemini, with lines written here, and calls the real tools
+of the assistant. Nothing leaves the PC, and no key is needed.
+
+  python tools/standin.py 8099 [folder for what was asked]
+  VIBECAST_ASSISTANT=http://127.0.0.1:8099
+"""
+import json, os, re, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FOLDER = sys.argv[2] if len(sys.argv) > 2 else None
+count = 0
+
+def plan(words, results):
+    """What it does next: ("say", text) and ("call", name, input), from what was asked and what came back so far."""
+    w = words.lower()
+    ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
+    pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
+    if "error" in w: return [("fail",)]
+    if "watching" in w or "who is" in w:
+        if not results: return [("call", "on_screen", {})]
+        return [("say", "That one is on right now. " + results[0][:160])]
+    if "like what i" in w:
+        if not results: return [("call", "recently_watched", {})]
+        return [("say", "I can't see what you've watched, so here is my best guess without it. Tell me one title you loved and I'll do better.")]
+    if "christmas" in w or "vibe" in w:
+        if not results:
+            return [("search", "best christmas films 2026"), ("call", "find", {"words": "cozy fireplace 4k 3 hours", "kind": "video"}), ("call", "find", {"words": "christmas jazz music", "kind": "video"}),
+                    ("call", "suggest", {"genre": "Christmas", "most": 8}), ("call", "find", {"words": "snow", "kind": "game"})]
+        out = [("say", "Let's make it **properly Christmas**. Start the fireplace and leave it on while you decide, then settle in with a film. I'd go with the first one: it's warm, funny and just long enough.")]
+        rows = [("Set the mood", pick(0, 3) + pick(1, 3)), ("Films for tonight", pick(2, 8)), ("Or play something", pick(3, 5))]
+        rows = [r for r in rows if r[1]]
+        for i, (t, p) in enumerate(rows):
+            out.append(("call", "show", {"title": t, "picks": p, **({"replies": ["Something shorter", "Only for kids", "More music"]} if i == len(rows) - 1 else {})}))
+        return out
+    if not results: return [("call", "suggest", {"light": 0.8, "think": -0.5, "most": 10, **({"kind": "film", "most_minutes": 120} if "film" in w or "two hours" in w or "shorter" in w else {})})]
+    return [("say", "Something light, then. These are all easy to like, and none of them needs your whole attention."), ("call", "show", {"title": "Easy to like", "picks": pick(0, 8), "replies": ["Something older", "Only from my library"]})]
+
+WHY = ["Warm, funny and just long enough", "The one everybody comes back to", "Quiet and beautiful", "Sharper than you remember", "Good with half an eye on it", "A small one that few people know"]
+
+class Standin(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def send(self, o, event=None):
+        s = (f"event: {event}\n" if event else "") + f"data: {json.dumps(o)}\n\n"
+        self.wfile.write(s.encode()); self.wfile.flush()
+    def pieces(self, text):
+        for p in re.findall(r"\S+\s*", text): time.sleep(0.035); yield p
+
+    def do_POST(self):
+        global count
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        count += 1
+        if FOLDER:
+            os.makedirs(FOLDER, exist_ok=True)
+            json.dump(body, open(os.path.join(FOLDER, f"{count:03}.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+        words, results = {"messages": self.claude_past, "responses": self.openai_past, "interactions": self.gemini_past}[self.path.split("?")[0].rsplit("/", 1)[-1]](body)
+        do = plan(words, results)
+        if do == [("fail",)]:
+            b = json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}).encode()
+            self.send_response(529); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
+        time.sleep(0.9)
+        try: {"messages": self.claude, "responses": self.openai, "interactions": self.gemini}[self.path.split("?")[0].rsplit("/", 1)[-1]](body, do)
+        except (ConnectionError, BrokenPipeError): print("stopped by the other side", flush=True)
+
+    # ---- Claude ----
+    def claude_past(self, b):
+        words, results = "", []
+        for m in b["messages"]:
+            if m["role"] != "user": continue
+            c = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
+            for x in c:
+                if x["type"] == "text": words, results = x["text"], []
+                elif x["type"] == "tool_result": results.append(x["content"] if isinstance(x["content"], str) else "".join(t.get("text", "") for t in x["content"]))
+        return words, results
+    def claude(self, b, do):
+        e = lambda t, **k: self.send({"type": t, **k}, t)
+        e("message_start", message={"id": f"msg_{count}", "type": "message", "role": "assistant", "model": b["model"], "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}})
+        i = 0
+        e("content_block_start", index=i, content_block={"type": "thinking", "thinking": "", "signature": ""})
+        e("content_block_delta", index=i, delta={"type": "signature_delta", "signature": f"sig{count}"}); e("content_block_stop", index=i); i += 1
+        for n, d in enumerate(do):
+            if d[0] == "say":
+                e("content_block_start", index=i, content_block={"type": "text", "text": ""})
+                for p in self.pieces(d[1]): e("content_block_delta", index=i, delta={"type": "text_delta", "text": p})
+            elif d[0] == "search": continue
+            else:
+                e("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{count}_{n}", "name": d[1], "input": {}, "caller": {"type": "direct"}})
+                s = json.dumps(d[2])
+                for k in range(0, len(s), 40): e("content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": s[k:k + 40]})
+            e("content_block_stop", index=i); i += 1
+        e("message_delta", delta={"stop_reason": "tool_use" if any(d[0] == "call" for d in do) else "end_turn", "stop_sequence": None}, usage={"output_tokens": 50})
+        e("message_stop")
+
+    # ---- ChatGPT and Grok ----
+    def openai_past(self, b):
+        words, results = "", []
+        for x in b["input"]:
+            if x.get("role") == "user": words, results = x["content"], []
+            elif x.get("type") == "function_call_output": results.append(x["output"])
+        return words, results
+    def openai(self, b, do):
+        grouped = any(t["type"] == "namespace" for t in b["tools"])
+        items = [{"type": "reasoning", "id": f"rs_{count}", "summary": [], "encrypted_content": "abc"}]
+        for n, d in enumerate(do):
+            if d[0] == "say":
+                self.send({"type": "response.output_item.added", "output_index": n, "item": {"type": "message", "role": "assistant", "content": []}})
+                for p in self.pieces(d[1]): self.send({"type": "response.output_text.delta", "delta": p})
+                items.append({"type": "message", "id": f"m_{count}_{n}", "role": "assistant", "content": [{"type": "output_text", "text": d[1], "annotations": []}]})
+            elif d[0] == "search":
+                items.append({"type": "web_search_call", "id": f"ws_{count}", "status": "completed", "action": {"type": "search", "query": d[1]}})
+                self.send({"type": "response.output_item.added", "output_index": n, "item": {"type": "web_search_call"}}); time.sleep(0.6)
+            else: items.append({"type": "function_call", "id": f"fc_{count}_{n}", "call_id": f"call_{count}_{n}", "name": d[1], "arguments": json.dumps(d[2]), **({"namespace": "vibecast"} if grouped else {})})
+        for n, it in enumerate(items): self.send({"type": "response.output_item.done", "output_index": n, "item": it})
+        self.send({"type": "response.completed", "response": {"status": "completed", "output": items}})
+
+    # ---- Gemini ----
+    def gemini_past(self, b):
+        words, results = "", []
+        for x in b["input"]:
+            if x["type"] == "user_input": words, results = x["content"], []
+            elif x["type"] == "function_result": results.append(x["result"][0]["text"])
+        return words, results
+    def gemini(self, b, do):
+        e = lambda t, **k: self.send({**k, "event_type": t}, t)
+        e("interaction.created", interaction={"id": "v1", "status": "in_progress"})
+        i = 0
+        e("step.start", index=i, step={"type": "thought"}); e("step.delta", index=i, delta={"type": "thought_signature", "signature": f"sig{count}"}); e("step.stop", index=i); i += 1
+        for n, d in enumerate(do):
+            if d[0] == "say":
+                e("step.start", index=i, step={"type": "model_output"})
+                for p in self.pieces(d[1]): e("step.delta", index=i, delta={"type": "text", "text": p})
+            elif d[0] == "search":
+                e("step.start", index=i, step={"type": "google_search_call", "id": f"s{count}", "signature": ""}); e("step.delta", index=i, delta={"type": "google_search_call", "signature": "x", "arguments": {"queries": [d[1]]}})
+            else:
+                e("step.start", index=i, step={"type": "function_call", "id": f"f{count}_{n}", "name": d[1], "arguments": {}}); e("step.delta", index=i, delta={"type": "arguments_delta", "arguments": json.dumps(d[2])})
+            e("step.stop", index=i); i += 1
+        e("interaction.completed", interaction={"id": "v1", "status": "requires_action" if any(d[0] == "call" for d in do) else "completed"})
+        self.send_done = True
+
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Standin).serve_forever()

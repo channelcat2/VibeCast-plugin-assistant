@@ -69,6 +69,8 @@ internal sealed class AssistantSettings
     }
 
     public string Model(Service s) => Models.GetValueOrDefault(s.Id) ?? s.Models.FirstOrDefault().Id ?? "";
+    /// <summary>A stand-in for the services on this PC, for tests: see tools/standin.py. It gets no key.</summary>
+    public static readonly string? Standin = Environment.GetEnvironmentVariable("VIBECAST_ASSISTANT") is { } s && s.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) ? s : null;
     /// <summary>It can answer.</summary>
-    public bool Ready => Assist.Service.Of(Service) is { } s && (s.Key is { } key ? Keys.ContainsKey(key) : Plan is not null);
+    [System.Text.Json.Serialization.JsonIgnore] public bool Ready => Standin is not null && Service is not null || Assist.Service.Of(Service) is { } s && (s.Key is { } key ? Keys.ContainsKey(key) : Plan is not null);
 }

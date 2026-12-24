@@ -93,7 +93,7 @@ public sealed class AssistantPlugin : IPlugin
         var page0 = _page;
         try
         {
-            if (UsesPlan && PlanModels.Length == 0) await LoadPlanModels();
+            if (UsesPlan && PlanModels.Length == 0 && AssistantSettings.Standin is null) await LoadPlanModels();
             if (_page != page0 || _asked != words) return;
             talk = _talk ??= Begin();
         }
@@ -108,6 +108,7 @@ public sealed class AssistantPlugin : IPlugin
     {
         var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do };
         var talk = new Talk(Mind(), tools);
+        _ = Warm();
         bool Now() => _talk == talk && _page is not null;
         tools.Shows += s => { if (Now()) _page!.Show(s); };
         tools.Offers += r => { if (Now()) _page!.Offer(r); };
@@ -128,21 +129,27 @@ public sealed class AssistantPlugin : IPlugin
     internal (string Id, string Name)[] PlanModels { get; private set; } = [];
     internal async Task LoadPlanModels() => PlanModels = [.. await _plan.Models(CancellationToken.None)];
 
+    /// <summary>The first suggestions need the library and the catalogue. They are read while the first answer is still being thought of.</summary>
+    private async Task Warm()
+    {
+        try { await _host.Guide.Suggest(new PickWish { Most = 1 }); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { }
+    }
+
     private IMind Mind()
     {
         var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
         var brief = new Brief(Briefing.Text, Toolbox.All(_host.Guide.Genres), _settings.Internet);
         var model = _settings.Model(service) is { Length: > 0 } m ? m : PlanModels.FirstOrDefault().Id ?? throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
-        var key = "";
-        if (service.Key is { } name) key = (_settings.Keys.TryGetValue(name, out var kept) ? _host.Unprotect(kept) : null) ?? throw new Trouble($"There is no key for {service.Said} yet. Add it in the settings.", true);
-        var other = Environment.GetEnvironmentVariable("VIBECAST_ASSISTANT"); // A stand-in on this PC, for tests.
-        if (other?.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) != true) other = null;
+        var (key, other) = ("", AssistantSettings.Standin);
+        if (other is not null) key = "stand-in";
+        else if (service.Key is { } name) key = (_settings.Keys.TryGetValue(name, out var kept) ? _host.Unprotect(kept) : null) ?? throw new Trouble($"There is no key for {service.Said} yet. Add it in the settings.", true);
         return service.Id switch
         {
             "claude" => new Claude(key, model, brief, other),
             "gemini" => new Gemini(key, model, brief, other ?? Gemini.Address),
             "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = "low" }, model, brief),
-            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _plan.Key) { Plan = true, Effort = "low" }, model, brief),
+            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low" }, model, brief),
             _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
         };
     }
@@ -183,9 +190,9 @@ public sealed class AssistantPlugin : IPlugin
         var history = what == "history";
         _host.ShowMenu(() =>
         [
-            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)"); }) { Icon = MenuIcons.Check, Help = history ? SettingsList.HistoryHelp(Who) : SettingsList.ScreenHelp(Who) },
+            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)"); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"The app and title you have on go to {Who} when you ask. Never a picture." },
             new("Not now", () => { }) { Icon = MenuIcons.Leave, Help = "Nothing changes. You can allow it later in the settings." },
-        ], history ? $"Send what you watched to {Who}?" : $"Send what's on the screen to {Who}?");
+        ], history ? "Send what I watched?" : "Send what's on?");
     }
 
     internal void Menu(Pick p) => _host.ShowMenu(() =>

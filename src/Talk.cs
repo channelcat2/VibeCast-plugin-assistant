@@ -78,9 +78,17 @@ internal sealed class Talk
     }
     private bool _said;
 
+    /// <summary>What takes too long is left out, and the one who answers goes on without it.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(20);
+    private async Task<Result> Soon(Task<Result> done, Wants w, CancellationToken ct)
+    {
+        try { return await done.WaitAsync(Patience, ct); }
+        catch (TimeoutException) { return new(w.Id, w.Name, "This took too long. Go on without it.", true); }
+    }
+
     private Task<Result> Do(Wants w, CancellationToken ct)
     {
         Doing?.Invoke(Toolbox.Doing(w));
-        return _tools.Run(w, ct);
+        return Soon(_tools.Run(w, ct), w, ct);
     }
 }

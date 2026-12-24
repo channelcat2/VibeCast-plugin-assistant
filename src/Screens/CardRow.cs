@@ -77,7 +77,7 @@ internal sealed class CardRow : Canvas
 
     private static string Under(Pick p) => string.Join("  ·  ", new[]
     {
-        p.Detail, p.Year?.ToString(), p.Minutes > 0 ? p.Minutes < 60 ? $"{p.Minutes} min" : $"{p.Minutes / 60} h {p.Minutes % 60:00}" : null, p.Rating is { } r ? $"★ {r:0.0}" : null,
+        p.Detail, p.Year?.ToString(), p.Minutes > 0 ? p.Minutes < 60 ? $"{p.Minutes} min" : p.Minutes % 60 == 0 ? $"{p.Minutes / 60} h" : $"{p.Minutes / 60} h {p.Minutes % 60:00}" : null, p.Rating is { } r ? $"★ {r:0.0}" : null,
     }.Where(s => !string.IsNullOrEmpty(s)));
 
     private Grid Card(Pick p, double w, double scale, int index)

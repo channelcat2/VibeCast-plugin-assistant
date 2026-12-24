@@ -40,12 +40,13 @@ internal sealed class TalkScreen : Screen
         (_plugin, _host, _wide) = (plugin, host, host.ViewSize.Width / host.UiScale);
         ClipToBounds = true;
         // Over VibeCast's own pages all of it gets dark. Over a film only what is behind the words does, and it stays in sight.
-        if (!over) Children.Add(new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0xB4, 0x08, 0x09, 0x0C)) });
-        Children.Add(new Rectangle
+        if (!over) Children.Add(new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0xEE, 0x08, 0x09, 0x0C)) });
+        // In a canvas, for a grid would cut off what is taller than the page.
+        Children.Add(new Canvas { Children = { new Rectangle
         {
-            RenderTransform = _dark, Height = 1500, VerticalAlignment = VerticalAlignment.Top,
+            RenderTransform = _dark, Height = 1500, Width = _wide,
             Fill = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1), GradientStops = { new(Color.FromArgb(0, 8, 9, 12), 0), new(Color.FromArgb(0xD2, 8, 9, 12), 0.17), new(Color.FromArgb(0xF0, 8, 9, 12), 0.36), new(Color.FromArgb(0xF6, 8, 9, 12), 1) } },
-        });
+        } } });
         (_column.RenderTransform, _column.Width) = (_lift, _wide - 2 * Side);
         var view = new Canvas { ClipToBounds = true, Height = Bar, VerticalAlignment = VerticalAlignment.Top, Children = { _column } };
         Canvas.SetLeft(_column, Side);
@@ -61,6 +62,7 @@ internal sealed class TalkScreen : Screen
         // What it does is only said when it takes a while, or the line would flicker.
         _wait.Tick += (_, _) => { _wait.Stop(); Say(_next); };
         _column.SizeChanged += (_, _) => Settle();
+        Loaded += (_, _) => Settle();
     }
 
     public override void OnShown() => Settle();
@@ -98,7 +100,14 @@ internal sealed class TalkScreen : Screen
     private string? _next;
     public void Doing(string? what) { _next = what; if (!_wait.IsEnabled) _wait.Start(); }
 
-    public void Write(string text) { if (_words is { } w) { w.Add(text); _next = null; } }
+    public void Write(string text)
+    {
+        if (_words is not { } w) return;
+        w.Add(text);
+        // The words say enough by themselves.
+        _wait.Stop();
+        if (_doing.Text.Length > 0) { _doing.Text = ""; Ui.Animate(_doing, OpacityProperty, 0, 160); }
+    }
 
     public void Show(Shelf shelf)
     {

@@ -13,10 +13,11 @@ namespace VibeCast.Assist.Screens;
 internal sealed class Words : WrapPanel
 {
     private readonly StringBuilder _piece = new();
-    private readonly Queue<(string Text, bool Bold)> _waiting = new();
+    private readonly Queue<(string Text, bool Bold, bool Space)> _waiting = new();
     private readonly DispatcherTimer _tick = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(30) };
     private readonly double _size;
     private bool _bold;
+    private (string Text, bool Bold)? _held; // Bold ends or begins right after it, and only what follows says whether a space does.
 
     public Words(double size, double width)
     {
@@ -33,10 +34,17 @@ internal sealed class Words : WrapPanel
     {
         foreach (var c in text)
         {
-            if (c == '*') { if (_piece.Length > 0 && _piece[^1] == '*') { _piece.Length--; Cut(); _bold = !_bold; } else _piece.Append(c); continue; }
-            if (c == '\n') { Cut(); if (Children.Count + _waiting.Count > 0) _waiting.Enqueue(("\n", false)); }
+            if (c == '*')
+            {
+                if (_piece.Length == 0 || _piece[^1] != '*') { _piece.Append(c); continue; }
+                _piece.Length--;
+                if (Take() is { } s) { Free(false); _held = (s, _bold); }
+                _bold = !_bold;
+                continue;
+            }
+            if (c == '\n') { Cut(); if (Children.Count + _waiting.Count > 0) _waiting.Enqueue(("\n", false, false)); }
             else if (char.IsWhiteSpace(c)) Cut();
-            else { _piece.Append(c); if (c >= 0x2E80 && !char.IsSurrogate(c)) Cut(); } // Chinese and Japanese are written without spaces.
+            else { _piece.Append(c); if (c >= 0x2E80 && !char.IsSurrogate(c)) Cut(false); } // Chinese and Japanese are written without spaces.
         }
         if (!_tick.IsEnabled && _waiting.Count > 0) { Next(); _tick.Start(); }
     }
@@ -48,16 +56,29 @@ internal sealed class Words : WrapPanel
         if (_waiting.Count == 0) Written?.Invoke(); else _tick.Start();
     }
 
-    private void Cut()
+    private string? Take()
     {
         var s = _piece.ToString().Trim('*', '`', '#');
         _piece.Clear();
-        if (s.Length > 0) _waiting.Enqueue((s, _bold));
+        return s.Length > 0 ? s : null;
+    }
+
+    private void Free(bool space)
+    {
+        if (_held is { } h) _waiting.Enqueue((h.Text, h.Bold, space));
+        _held = null;
+    }
+
+    private void Cut(bool space = true)
+    {
+        var s = Take();
+        Free(s is null && space);
+        if (s is not null) _waiting.Enqueue((s, _bold, space));
     }
 
     private void Next()
     {
-        for (var n = 1 + _waiting.Count / 14; n > 0 && _waiting.TryDequeue(out var w); n--) Put(w.Text, w.Bold, true);
+        for (var n = 1 + _waiting.Count / 14; n > 0 && _waiting.TryDequeue(out var w); n--) Put(w.Text, w.Bold, w.Space, true);
         if (_waiting.Count > 0) return;
         _tick.Stop();
         Written?.Invoke();
@@ -66,10 +87,10 @@ internal sealed class Words : WrapPanel
     private void Rush()
     {
         _tick.Stop();
-        while (_waiting.TryDequeue(out var w)) Put(w.Text, w.Bold, false);
+        while (_waiting.TryDequeue(out var w)) Put(w.Text, w.Bold, w.Space, false);
     }
 
-    private void Put(string text, bool bold, bool moves)
+    private void Put(string text, bool bold, bool space, bool moves)
     {
         if (text == "\n")
         {
@@ -77,7 +98,7 @@ internal sealed class Words : WrapPanel
             if (Children.Count > 0 && Children[^1] is TextBlock) Children.Add(new Border { Width = MaxWidth, Height = 10 });
             return;
         }
-        var t = Ui.Label(text + (text[^1] >= 0x2E80 ? "" : " "), _size, bold: bold, maxWidth: MaxWidth);
+        var t = Ui.Label(text + (space ? " " : ""), _size, bold: bold, maxWidth: MaxWidth);
         t.LineHeight = _size * 1.36;
         Children.Add(t);
         if (!moves) return;
