@@ -44,8 +44,8 @@ internal sealed class Orb : Grid
         var beat = new DoubleAnimation(0.97, 1.05, TimeSpan.FromSeconds(2.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
         Run(_size, ScaleTransform.ScaleXProperty, beat, rate);
         Run(_size, ScaleTransform.ScaleYProperty, beat, rate);
-        Unloaded += (_, _) => { foreach (var c in _clocks) c.Controller?.Pause(); };
-        Loaded += (_, _) => { foreach (var c in _clocks) c.Controller?.Resume(); };
+        // It moves only while it can be seen. One that was made and never shown would otherwise keep the whole app drawing for ever.
+        IsVisibleChanged += (_, _) => { foreach (var c in _clocks) if (IsVisible) c.Controller?.Resume(); else c.Controller?.Pause(); };
     }
 
     public Mood Mood
@@ -65,6 +65,7 @@ internal sealed class Orb : Grid
         if (rate is not null) Timeline.SetDesiredFrameRate(how, rate);
         var clock = how.CreateClock();
         on.ApplyAnimationClock(what, clock);
+        clock.Controller?.Pause();
         _clocks.Add(clock);
     }
 

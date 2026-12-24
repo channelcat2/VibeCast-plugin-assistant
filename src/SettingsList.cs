@@ -27,23 +27,24 @@ internal static class SettingsList
                 async void Take(string text)
                 {
                     text = text.Trim();
-                    if (text.Length is < 16 or > 400 || text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) { host.Tell("Assistant", "That doesn't look like a key. Copy only the key itself.", MenuIcons.About); return; }
+                    if (!Service.IsKey(text)) { host.Tell("Assistant", "That doesn't look like a key. Copy only the key itself.", MenuIcons.About); return; }
                     Set(() => s.Keys[key] = host.Protect(text), true);
                     host.Tell("Assistant", $"The key for {service.Said} is saved.", MenuIcons.Check);
                     if (service.Id == "claude" && await Claude.Try(text, CancellationToken.None) is { } wrong) host.Tell("Assistant", wrong, MenuIcons.About);
                 }
-                yield return new(who, MenuIcons.Save, "Paste the key", () => $"Make a key at {service.Where}, copy it on this PC, and choose this. It is encrypted for your Windows account and sent to nobody but {service.Said}.{(s.Keys.ContainsKey(key) ? " There is one already, which this replaces." : "")}")
+                yield return new(who, MenuIcons.Person, "Get a key", () => $"Opens {service.Where} in the browser of this PC. Sign in there, make a key and copy it. VibeCast looks at what you copy for ten minutes, takes the key by itself, and ignores everything else.")
                 {
-                    Value = () => s.Keys.ContainsKey(key) ? "Saved" : "None yet",
+                    Value = () => a.Waits ? "Waiting for you to copy it" : s.Keys.ContainsKey(key) ? "Saved" : "None yet",
+                    Do = () => { ChatGptPlan.Browse(service.Keyed.Page); a.AwaitKey(service, Take); },
+                };
+                yield return new(who, MenuIcons.Save, "Paste the key", () => $"For a key from {service.Where} that you have copied already. It is encrypted for your Windows account and sent to nobody but {service.Said}.{(s.Keys.ContainsKey(key) ? " There is one already, which this replaces." : "")}")
+                {
                     Do = () =>
                     {
-                        string text;
-                        try { text = Clipboard.GetText(); }
-                        catch (System.Runtime.InteropServices.COMException) { text = ""; }
+                        var text = AssistantPlugin.Copied();
                         if (text.Length == 0) host.Tell("Assistant", "Nothing is copied. Copy the key first.", MenuIcons.About); else Take(text);
                     },
                 };
-                yield return new(who, MenuIcons.Leave, "Open its website", () => $"Opens {service.Where} in the browser of this PC, where keys are made and paid for.") { Do = () => ChatGptPlan.Browse($"https://{service.Where}") };
                 if (s.Keys.ContainsKey(key)) yield return new(who, MenuIcons.Trash, "Remove the key", () => $"Deletes the key for {service.Said} from this PC. On {service.Where} it stays until you delete it there.") { Do = () => Set(() => s.Keys.Remove(key), true) };
             }
             else

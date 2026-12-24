@@ -52,6 +52,7 @@ public class SettingsTests
     public void EachServiceCanBeChosen()
     {
         Assert.Equal(Service.All.Length, Service.All.Select(s => s.Id).Distinct().Count());
+        foreach (var s in Service.All.Where(s => s.Key is not null)) Assert.True(s.Keyed is { Page: var page, Begins.Length: > 0 } && page.StartsWith($"https://{s.Where}", StringComparison.Ordinal), s.Id);
         foreach (var s in Service.All) Assert.True(s.Key is null || s.Models.Length > 0 && s.About.Length > 0, s.Id);
     }
 }

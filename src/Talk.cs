@@ -15,7 +15,7 @@ internal sealed class Talk
     public Talk(IMind mind, Toolbox tools)
     {
         (_mind, _tools) = (mind, tools);
-        if (mind is IRunsTools own) own.Tools = Do;
+        if (mind is IRunsTools own) own.Tools = OnPage;
     }
 
     public bool Busy => _stop is not null;
@@ -54,7 +54,7 @@ internal sealed class Talk
         for (var round = 0; round < Rounds; round++)
         {
             var (wants, said) = (new List<Wants>(), false);
-            await foreach (var bit in _mind.Answer(ct))
+            await foreach (var bit in Aside(ct))
             {
                 ct.ThrowIfCancellationRequested();
                 switch (bit)
@@ -79,6 +79,22 @@ internal sealed class Talk
     }
     private bool _said;
 
+    /// <summary>The answer, worked on away from the page: putting a question together and the first use of a library take long enough to see.</summary>
+    private async IAsyncEnumerable<Bit> Aside([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var bits = System.Threading.Channels.Channel.CreateUnbounded<Bit>();
+        var works = Task.Run(async () =>
+        {
+            Exception? wrong = null;
+            try { await foreach (var bit in _mind.Answer(ct)) bits.Writer.TryWrite(bit); }
+            catch (Exception e) { wrong = e; }
+            bits.Writer.Complete(wrong); // Thrown where the answer is read.
+        }, CancellationToken.None);
+        // The mind has to have stopped before anybody tells it something else.
+        try { await foreach (var bit in bits.Reader.ReadAllAsync(CancellationToken.None)) yield return bit; }
+        finally { await works; }
+    }
+
     /// <summary>What takes too long is left out, and the one who answers goes on without it.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(20);
     private async Task<Result> Soon(Task<Result> done, Wants w, CancellationToken ct)
@@ -86,6 +102,16 @@ internal sealed class Talk
         try { return await done.WaitAsync(Patience, ct); }
         catch (TimeoutException) { return new(w.Id, w.Name, "This took too long. Go on without it.", true); }
     }
+
+    /// <summary>For a mind that asks from a thread of its own: tools belong to the interface thread.</summary>
+    private Task<Result> OnPage(Wants w, CancellationToken ct)
+    {
+        if (_page is null) return Do(w, ct);
+        var done = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _page.Post(async _ => { try { done.SetResult(await Do(w, ct)); } catch (Exception e) { done.SetException(e); } }, null);
+        return done.Task;
+    }
+    private readonly SynchronizationContext? _page = SynchronizationContext.Current;
 
     private Task<Result> Do(Wants w, CancellationToken ct)
     {

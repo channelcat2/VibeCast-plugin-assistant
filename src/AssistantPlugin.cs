@@ -49,6 +49,7 @@ public sealed class AssistantPlugin : IPlugin
     public void Stop()
     {
         _host.ProfileChanged -= Changed;
+        StopKeys();
         _talk?.Stop();
         _speaker?.Dispose();
         (_talk, _speaker) = (null, null);
@@ -56,7 +57,7 @@ public sealed class AssistantPlugin : IPlugin
 
     private void Read() => _settings = AssistantSettings.Load(_host.ProfileData, _host.Log);
     internal void Save() => _settings.Save(_host.Log);
-    private void Changed() { Forget(); PlanModels = []; Read(); }
+    private void Changed() { StopKeys(); Forget(); PlanModels = []; Read(); }
 
     /// <summary>The next question begins a new conversation. Needed whenever somebody else answers, or it is told something else.</summary>
     internal void Forget() { _talk?.Stop(); _talk = null; Hush(); }
@@ -96,7 +97,14 @@ public sealed class AssistantPlugin : IPlugin
         {
             if (UsesPlan && PlanModels.Length == 0 && AssistantSettings.Standin is null) await LoadPlanModels();
             if (_page != page0 || _asked != words) return;
-            talk = _talk ??= Begin();
+            if (_talk is null)
+            {
+                // Its library, the key and the tools are read aside, or the page would stand still while it comes in.
+                var mind = await Task.Run(Mind);
+                if (_page != page0 || _asked != words) return;
+                _talk ??= Begin(mind);
+            }
+            talk = _talk;
         }
         catch (Trouble e) { if (_page == page0 && _asked == words) page0.Ended(e); return; }
         // The app is named only when they let it see the screen.
@@ -105,10 +113,10 @@ public sealed class AssistantPlugin : IPlugin
         if (_talk == talk && _page is not null && _asked == words) await talk.Ask(words, Briefing.Around(DateTime.Now, app) + note, sound);
     }
 
-    private Talk Begin()
+    private Talk Begin(IMind mind)
     {
         var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do };
-        var talk = new Talk(Mind(), tools);
+        var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
         tools.Shows += s => { if (Now()) _page!.Show(s); };
@@ -153,6 +161,36 @@ public sealed class AssistantPlugin : IPlugin
             "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low" }, model, brief),
             _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
         };
+    }
+
+    // ---- A key ----
+
+    private System.Windows.Threading.DispatcherTimer? _keys;
+    internal bool Waits => _keys is not null;
+
+    /// <summary>After somebody asked for a key: takes the first one that is copied from now on. Nothing else that is copied is kept or looked at further.</summary>
+    internal void AwaitKey(Service of, Action<string> take)
+    {
+        StopKeys();
+        var (until, before) = (DateTime.UtcNow.AddMinutes(10), Copied());
+        _keys = new() { Interval = TimeSpan.FromSeconds(1) };
+        _keys.Tick += (_, _) =>
+        {
+            if (DateTime.UtcNow > until || Service != of) { StopKeys(); return; }
+            var now = Copied().Trim();
+            if (now == before.Trim() || !of.Keyed.Begins.Any(b => now.StartsWith(b, StringComparison.Ordinal)) || !Assist.Service.IsKey(now)) return;
+            StopKeys();
+            take(now);
+        };
+        _keys.Start();
+    }
+    private void StopKeys() { _keys?.Stop(); _keys = null; }
+
+    internal static string Copied()
+    {
+        // Another program may have it open just now.
+        try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
+        catch (System.Runtime.InteropServices.COMException) { return ""; }
     }
 
     // ---- Aloud ----

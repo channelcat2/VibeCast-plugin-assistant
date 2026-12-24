@@ -32,6 +32,16 @@ internal sealed record Service(string Id, string Name, string Said, string? Key,
         "chatgpt-plan" => "OpenAI doesn't take recordings with a ChatGPT plan. It does with a key and the model GPT-6.3 Astra.",
         _ => $"{Said} takes text and no recordings. Gemini takes them, and so does ChatGPT with a key and the model GPT-6.3 Astra.",
     };
+    /// <summary>Where a key is made, and how each one begins.</summary>
+    public (string Page, string[] Begins) Keyed => Id switch
+    {
+        "claude" => ("https://platform.claude.com/keys/api-keys", ["sk-ant-api"]),
+        "chatgpt" => ("https://platform.openai.com/api-keys", ["sk-"]),
+        "gemini" => ("https://aistudio.google.com/api-keys", ["AIza", "AQ."]),
+        "grok" => ("https://console.x.ai", ["xai-"]),
+        _ => ($"https://{Where}", []),
+    };
+    public static bool IsKey(string text) => text.Length is >= 16 and <= 400 && !text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
     public static Service? Of(string? id) => All.FirstOrDefault(s => s.Id == id);
 }
 
