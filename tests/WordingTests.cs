@@ -1,0 +1,47 @@
+using VibeCast.Core;
+using Xunit;
+
+namespace VibeCast.Assist;
+
+public class WordingTests
+{
+    [Theory]
+    [InlineData("give me a christmas vibe"), InlineData("something funny for tonight"), InlineData("what should we watch"), InlineData("who plays the detective in this"), InlineData("I'm in the mood for a western")]
+    [InlineData("recommend a game for two"), InlineData("hey Claude, inception"), InlineData("ask gemini for a quiet film"), InlineData("a film about a heist that goes wrong in the snow with twins")]
+    public void AWishGoesToTheAssistant(string heard) => Assert.True(Wording.IsWish(heard));
+
+    [Theory]
+    [InlineData("inception"), InlineData("the long goodbye"), InlineData("breaking bad"), InlineData("cats"), InlineData("lord of the rings"), InlineData("christmas jazz")]
+    public void ANameStaysASearch(string heard) => Assert.False(Wording.IsWish(heard));
+
+    [Theory]
+    [InlineData("what's up doc"), InlineData("What’s Up, Doc?"), InlineData("who's afraid of virginia woolf"), InlineData("what we do in the shadows"), InlineData("find me guilty")]
+    public void ATitleThatSoundsLikeAQuestionStaysASearch(string heard)
+    {
+        var titles = Atlas.Shipped.Titles.Select(t => Wording.Bare(t.Name)).ToHashSet();
+        Assert.False(Wording.IsWish(heard, titles.Contains));
+    }
+
+    [Theory]
+    [InlineData("hey claude, something cozy", "something cozy", true), InlineData("Ask ChatGPT for a comedy", "for a comedy", true), InlineData("claude", "claude", false), InlineData("a comedy", "a comedy", false)]
+    public void ItsNameIsLeftOut(string heard, string words, bool called) => Assert.Equal((words, called), Wording.Plain(heard));
+
+    [Fact]
+    public void SentencesAreReadAsSoonAsTheyAreComplete()
+    {
+        var s = new Sentences();
+        Assert.Empty(s.Add("Try **Dr. Strangelove**"));
+        Assert.Equal(["Try Dr. Strangelove, rated 8.4."], s.Add(", rated 8.4. It's"));
+        Assert.Equal(["It's funny!"], s.Add(" funny! And"));
+        Assert.Equal("And short.", s.Add(" short.").FirstOrDefault() ?? s.Rest());
+        Assert.Null(s.Rest());
+    }
+
+    [Fact]
+    public void TheIdeasFitTheDay()
+    {
+        Assert.Contains(Screens.Ideas.For(new(2026, 12, 24, 20, 0, 0)), i => i.Contains("christmas"));
+        Assert.DoesNotContain(Screens.Ideas.For(new(2026, 7, 4, 9, 0, 0)), i => i.Contains("christmas"));
+        for (var h = 0; h < 24; h++) Assert.Equal(6, Screens.Ideas.For(new(2026, 3, 3, h, 0, 0)).Count);
+    }
+}

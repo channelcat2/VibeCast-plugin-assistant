@@ -1,0 +1,124 @@
+using System.Text.Json.Nodes;
+using VibeCast.Assist.Minds;
+using Xunit;
+
+namespace VibeCast.Assist;
+
+public class MindTests
+{
+    private static Brief Brief(bool internet = true) => new("Be good.", Toolbox.All(["Comedy"]), internet);
+    private static async Task<List<Bit>> All(IMind mind) { var all = new List<Bit>(); await foreach (var b in mind.Answer(default)) all.Add(b); return all; }
+    private static string Said(List<Bit> all) => string.Concat(all.OfType<Said>().Select(s => s.Text));
+    private static readonly Result Found = new("call_1", "find", "[]");
+
+    private static readonly string[] ClaudeTurn =
+    [
+        """{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}""",
+        """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}""", """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}""", """{"type":"content_block_stop","index":0}""",
+        """{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}""", """{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Schöne "}}""", """{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Filme"}}""", """{"type":"content_block_stop","index":1}""",
+        """{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"call_1","name":"find","input":{},"caller":{"type":"direct"}}}""", """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"words\":"}}""", """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"x\"}"}}""", """{"type":"content_block_stop","index":2}""",
+        """{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}""", """{"type":"message_stop"}""",
+    ];
+
+    [Fact]
+    public async Task ClaudeSpeaksAndAsksForTools()
+    {
+        using var server = new Server(Server.Stream(ClaudeTurn), Server.Stream(ClaudeTurn));
+        var mind = new Claude("key-1", "claude-opus-5-6", Brief(), server.Address);
+        mind.Hear("hello");
+        var all = await All(mind);
+        Assert.Equal("Schöne Filme", Said(all));
+        Assert.Equal("x", Assert.Single(all.OfType<Wants>()).Input.Text("words"));
+        mind.Hear([Found]);
+        await All(mind);
+        var (first, second) = (server.Asked[0].Body!["messages"]!.AsArray(), server.Asked[1].Body!["messages"]!.AsArray());
+        Assert.Equal(3, second.Count);
+        Assert.True(JsonNode.DeepEquals(first[0], second[0])); // The past is only ever added to.
+        Assert.Equal("sig", second[1]!["content"]![0].Text("signature"));
+        Assert.Contains("key-1", server.Asked[0].Head);
+        Assert.DoesNotContain("key-1", server.Asked[0].Body!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task AWrongKeySaysSo()
+    {
+        using var server = new Server((401, "application/json", """{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"""));
+        var mind = new Claude("key-1", "claude-opus-5-6", Brief(), server.Address);
+        mind.Hear("hello");
+        var e = await Assert.ThrowsAsync<Trouble>(() => All(mind));
+        Assert.True(e.Settings);
+        Assert.DoesNotContain("key-1", e.Message);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task ChatGptAndGrokSpeakAndAskForTools(bool plan)
+    {
+        var call = """{"type":"function_call","id":"f","call_id":"call_1","name":"find","arguments":"{\"words\":\"x\"}"MORE}""".Replace("MORE", plan ? ",\"namespace\":\"vibecast\"" : "");
+        string[] turn =
+        [
+            """{"type":"response.output_text.delta","delta":"Schöne "}""", """{"type":"response.output_text.delta","delta":"Filme"}""",
+            """{"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"r","summary":[],"encrypted_content":"abc"}}""",
+            """{"type":"response.output_item.done","output_index":1,"item":CALL}""".Replace("CALL", call),
+            """{"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","id":"r","summary":[],"encrypted_content":"abc"},CALL]}}""".Replace("CALL", call),
+        ];
+        using var server = new Server(Server.Stream(turn), Server.Stream(turn));
+        var mind = new Responses(new("ChatGPT", server.Address, _ => Task.FromResult("key-2")) { Plan = plan }, "some-model", Brief());
+        mind.Hear("hello");
+        var all = await All(mind);
+        Assert.Equal("Schöne Filme", Said(all));
+        Assert.Equal(("call_1", "find", "x"), all.OfType<Wants>().Select(w => (w.Id, w.Name, w.Input.Text("words"))).Single());
+        mind.Hear([Found]);
+        await All(mind);
+        var second = server.Asked[1].Body!["input"]!.AsArray();
+        Assert.Contains(second, i => i.Text("type") == "reasoning" && i.Text("encrypted_content") == "abc");
+        Assert.Contains(second, i => i.Text("type") == "function_call_output" && i.Text("call_id") == "call_1");
+        Assert.False(server.Asked[0].Body.Flag("store"));
+    }
+
+    [Fact]
+    public async Task GeminiSpeaksAndAsksForTools()
+    {
+        string[] turn =
+        [
+            """{"event_type":"interaction.created","interaction":{"id":"v1"}}""",
+            """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""", """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"sig"}}""", """{"event_type":"step.stop","index":0}""",
+            """{"event_type":"step.start","index":1,"step":{"type":"model_output"}}""", """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Schöne "}}""", """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Filme"}}""", """{"event_type":"step.stop","index":1}""",
+            """{"event_type":"step.start","index":2,"step":{"type":"function_call","id":"call_1","name":"find","arguments":{}}}""", """{"event_type":"step.delta","index":2,"delta":{"type":"arguments_delta","arguments":"{\"words\":"}}""", """{"event_type":"step.delta","index":2,"delta":{"type":"arguments_delta","arguments":"\"x\"}"}}""", """{"event_type":"step.stop","index":2}""",
+            """{"event_type":"interaction.completed","interaction":{"id":"v1","status":"requires_action"}}""",
+        ];
+        using var server = new Server(Server.Stream(turn), Server.Stream(turn));
+        var mind = new Gemini("key-3", "gemini-helium", Brief(), server.Address);
+        mind.Hear("hello");
+        var all = await All(mind);
+        Assert.Equal("Schöne Filme", Said(all));
+        Assert.Equal("x", Assert.Single(all.OfType<Wants>()).Input.Text("words"));
+        mind.Hear([Found]);
+        await All(mind);
+        var second = server.Asked[1].Body!["input"]!.AsArray();
+        Assert.Equal(5, second.Count);
+        Assert.Equal("sig", second[1].Text("signature"));
+        Assert.DoesNotContain("key-3", server.Asked[0].Head.Split("\r\n")[0]); // In a header, never in the address.
+    }
+
+    [Fact]
+    public async Task WithoutTheInternetNobodyIsGivenIt()
+    {
+        using var server = new Server(Server.Stream(ClaudeTurn));
+        var mind = new Claude("k", "claude-opus-5-6", Brief(false), server.Address);
+        mind.Hear("hello");
+        await All(mind);
+        Assert.DoesNotContain("web_search", server.Asked[0].Body!["tools"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void AnAnswerThatWasStoppedIsForgotten()
+    {
+        var mind = new Gemini("k", "gemini-helium", Brief());
+        mind.Hear("one");
+        mind.Hear("two");
+        mind.Hear([Found]);
+        mind.Back();
+        mind.Back();
+        Assert.Single(mind.Items);
+    }
+}

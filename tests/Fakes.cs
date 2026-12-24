@@ -1,0 +1,95 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace VibeCast.Assist;
+
+internal sealed class FakeGuide : IGuide
+{
+    public static Pick Film(int n) => new($"film:{n}", PickKind.Film, $"Film {n}") { Year = 2000 + n, SeenDays = 3, Progress = 0.4 };
+    public List<string> Asked { get; } = [];
+    public Exception? Fails { get; set; }
+    public TaskCompletionSource<IReadOnlyList<Pick>>? Hangs { get; set; }
+    public Task<IReadOnlyList<Pick>> Find(string words, PickKind? kind, int most, CancellationToken ct = default)
+    {
+        Asked.Add($"find {words} {kind} {most}");
+        if (Fails is not null) throw Fails;
+        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1), Film(2)]);
+    }
+    public Task<IReadOnlyList<Pick>> Suggest(PickWish wish, CancellationToken ct = default) { Asked.Add($"suggest {wish.Kind} {wish.Genre} {wish.Light} {wish.MostMinutes}"); return Task.FromResult<IReadOnlyList<Pick>>([Film(3)]); }
+    public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
+    public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
+    public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
+    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", true, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
+    public bool HasQueue => false;
+    public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
+    public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);
+    public Task<string?> Queue(Pick pick) => Task.FromResult<string?>(null);
+    public Task<string?> Search(string words) => Task.FromResult<string?>(null);
+}
+
+/// <summary>Does what a test wrote down, one list for each time it is asked.</summary>
+internal sealed class FakeMind(params Bit[][] turns) : IMind
+{
+    private int _turn;
+    public List<string> Heard { get; } = [];
+    public bool Hangs { get; set; }
+    public bool Unfinished => false;
+    public void Back() => Heard.Add("back");
+    public void Hear(string words) => Heard.Add(words);
+    public void Hear(IReadOnlyList<Result> results) => Heard.AddRange(results.Select(r => $"{r.Name}: {(r.Wrong ? "wrong " : "")}{r.Text}"));
+    public async IAsyncEnumerable<Bit> Answer([EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var b in _turn < turns.Length ? turns[_turn++] : []) { await Task.Yield(); yield return b; }
+        if (Hangs) await Task.Delay(Timeout.Infinite, ct);
+    }
+}
+
+/// <summary>A server on this PC that gives the answers a test wrote down, one after the other, and keeps what it was asked.</summary>
+internal sealed class Server : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    public string Address { get; }
+    public List<(string Head, JsonNode? Body)> Asked { get; } = [];
+
+    public Server(params (int Status, string Type, string Text)[] answers)
+    {
+        _listener.Start();
+        Address = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+        _ = Task.Run(async () =>
+        {
+            foreach (var (status, type, text) in answers)
+            {
+                using var c = await _listener.AcceptTcpClientAsync();
+                var s = c.GetStream();
+                var all = new List<byte>();
+                var buffer = new byte[65536];
+                var (head, length) = (-1, 0);
+                while (head < 0 || all.Count < head + length)
+                {
+                    var n = await s.ReadAsync(buffer);
+                    if (n == 0) break;
+                    all.AddRange(buffer.AsSpan(0, n));
+                    if (head >= 0) continue;
+                    var so = Encoding.Latin1.GetString(all.ToArray());
+                    if (so.IndexOf("\r\n\r\n", StringComparison.Ordinal) is var at and >= 0)
+                    {
+                        head = at + 4;
+                        length = so[..at].Split("\r\n").Where(l => l.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)).Select(l => int.Parse(l[15..])).FirstOrDefault();
+                    }
+                }
+                var body = Encoding.UTF8.GetString(all.ToArray(), head, all.Count - head);
+                lock (Asked) Asked.Add((Encoding.Latin1.GetString(all.ToArray(), 0, head), body.Length > 0 ? JsonNode.Parse(body) : null));
+                var bytes = Encoding.UTF8.GetBytes(text);
+                await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} X\r\nContent-Type: {type}\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n"));
+                // In two pieces that part a letter of several bytes, as it happens on a real line.
+                await s.WriteAsync(bytes.AsMemory(0, bytes.Length / 2)); await s.FlushAsync(); await s.WriteAsync(bytes.AsMemory(bytes.Length / 2));
+            }
+        });
+    }
+
+    public static (int, string, string) Stream(params string[] events) => (200, "text/event-stream", string.Concat(events.Select(e => JsonNode.Parse(e) is var n && n!.Text("type") is { } t ? $"event: {t}\ndata: {e}\n\n" : $"data: {e}\n\n")));
+    public void Dispose() => _listener.Stop();
+}

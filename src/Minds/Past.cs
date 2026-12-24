@@ -6,7 +6,7 @@ namespace VibeCast.Assist.Minds;
 /// <summary>A conversation as a list of items in JSON, as the services other than Claude want it.</summary>
 internal abstract class Past : IMind
 {
-    protected readonly List<JsonObject> Items = [];
+    protected internal readonly List<JsonObject> Items = [];
     private int _from;
     public bool Unfinished => false;
 

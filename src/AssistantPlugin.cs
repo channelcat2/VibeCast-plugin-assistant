@@ -201,7 +201,7 @@ public sealed class AssistantPlugin : IPlugin
         if (p.Plays) all.Add(new("Play", () => _ = Do(p, "play"), Then.Leave) { Icon = MenuIcons.Play });
         if (!p.Plays || p.Kind == PickKind.Film) all.Add(new("Open its page", () => _ = Do(p, "page"), Then.Leave) { Icon = MenuIcons.About });
         if (_host.Guide.HasQueue) all.Add(new("Add to queue", () => _ = Do(p, "queue")) { Icon = MenuIcons.Rows });
-        all.Add(new("More like this", () => Ask($"More like “{p.Title}”")) { Icon = MenuIcons.Plus });
+        all.Add(new("More like this", () => Ask($"More like {p.Title}")) { Icon = MenuIcons.Plus });
         return all;
     }, p.Title);
 

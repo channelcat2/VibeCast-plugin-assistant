@@ -20,7 +20,8 @@ internal sealed record PlanPass(string Host, string Client, string Subject, stri
 internal sealed class ChatGptPlan(Func<PlanPass?> get, Action<PlanPass?> set)
 {
     public const string Api = "https://api.openai.com/v1", Usage = "https://chatgpt.com/settings/usage";
-    private const string Issuer = "https://auth.openai.com", Authorize = Issuer + "/api/accounts/authorize", Token = Issuer + "/api/accounts/oauth/token", Direct = "chatgpt.tokens.use.direct", Back = "/auth/callback";
+    private const string Issuer = "https://auth.openai.com", Authorize = Issuer + "/api/accounts/authorize", Token = Issuer + "/api/accounts/oauth/token", Direct = "chatgpt.tokens.use.direct";
+    internal const string Back = "/auth/callback";
     private readonly SemaphoreSlim _one = new(1, 1);
 
     /// <summary>Opens the browser and waits until the person is done there.</summary>
