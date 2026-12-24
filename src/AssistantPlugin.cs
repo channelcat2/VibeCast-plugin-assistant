@@ -1,3 +1,5 @@
+using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using VibeCast.Assist.Minds;
@@ -34,6 +36,7 @@ public sealed class AssistantPlugin : IPlugin
 
     public void Start(IPluginHost host)
     {
+        _ = Task.Run(async () => { await Task.Delay(2000); Prepare(); });
         _host = host;
         Read();
         host.ProfileChanged += Changed;
@@ -161,6 +164,16 @@ public sealed class AssistantPlugin : IPlugin
             "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low" }, model, brief),
             _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
         };
+    }
+
+    /// <summary>Has the code of the page compiled ahead and aside, or the first question would hold up everything that moves for a moment. Runs none of it.</summary>
+    private static void Prepare()
+    {
+        foreach (var type in typeof(AssistantPlugin).Assembly.GetTypes().Where(t => !t.ContainsGenericParameters))
+            foreach (var m in type.GetMembers(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).OfType<MethodBase>())
+                if (!m.IsAbstract && !m.ContainsGenericParameters && m != type.TypeInitializer)
+                    try { System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle); }
+                    catch (Exception e) when (e is IOException or TypeLoadException or ArgumentException or NotSupportedException or BadImageFormatException or MissingMemberException) { }
     }
 
     // ---- A key ----
