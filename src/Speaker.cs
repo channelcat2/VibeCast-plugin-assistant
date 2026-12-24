@@ -53,7 +53,7 @@ internal sealed class Speaker(Action<string> log) : IDisposable
         {
             using var sound = await making;
             if (sound is null || turn != _turn) continue;
-            if (_player is null) { _player = new() { AudioCategory = MediaPlayerAudioCategory.Speech }; _player.CommandManager.IsEnabled = false; }
+            if (_player is null) { _player = new() { AudioCategory = MediaPlayerAudioCategory.Speech }; _player.CommandManager.IsEnabled = false; _player.IsMuted = Environment.GetEnvironmentVariable("VIBECAST_SCRIPT") is not null; } // A test run is not heard.
             var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void Ended(MediaPlayer p, object o) => over.TrySetResult();
             void Failed(MediaPlayer p, MediaPlayerFailedEventArgs e) { log($"a sentence could not be played: {e.ErrorMessage}"); over.TrySetResult(); }

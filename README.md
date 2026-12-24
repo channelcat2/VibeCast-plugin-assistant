@@ -1,0 +1,32 @@
+# Assistant for VibeCast
+
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that helps you find something to watch, listen to or play. Say "give me a christmas vibe" to your remote, and Claude, ChatGPT, Gemini or Grok answers on the screen with things you can start.
+
+**[How to use it](https://channelcat2.github.io/VibeCast/assistant.html)** · [Get VibeCast](https://channelcat2.github.io/VibeCast/)
+
+Add it under **Settings > Plugins**. It needs an account of your own with one of the services: a key, or for ChatGPT the plan you may have.
+
+## What it can do, and what it can't
+
+The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, and open or queue one of them. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can't buy, delete, change a setting or write to anybody, whatever a website tells it.
+
+What was watched and what is on the screen are only sent after the person has turned that on. Keys and sign-ins are encrypted for the Windows user, and are never logged.
+
+- The ChatGPT plan is used through OpenAI's own [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart).
+- Anthropic and Google don't offer such a sign-in to apps like this one, so there it is a key.
+
+## Working on it
+
+| | |
+| --- | --- |
+| `src/Talk.cs` | One conversation: asks, runs the tools, asks again |
+| `src/Minds` | How each service wants to be asked |
+| `src/Wording.cs` | What is a wish, and what stays a search |
+| `src/Screens` | What one sees |
+
+```powershell
+..\VibeCast\tools\sdk.ps1 .        # lib/, what VibeCast offers to plugins
+dotnet test tests
+python tools\standin.py 8099       # answers like any of the services, with prepared lines and without a key
+$env:VIBECAST_ASSISTANT = 'http://127.0.0.1:8099'   # VibeCast asks that one instead
+```
