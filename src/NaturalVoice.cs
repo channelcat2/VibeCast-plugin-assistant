@@ -94,7 +94,18 @@ internal sealed class NaturalVoice(string folder, Action<string> log) : IDisposa
     }
 
     /// <summary>Loads it while the answer is still being thought of.</summary>
-    public void Warm() { if (Ready) _ = Task.Run(async () => { await _gate.WaitAsync(); try { Load(); } finally { _gate.Release(); } }); }
+    public void Warm() { if (Ready && Room()) _ = Task.Run(async () => { await _gate.WaitAsync(); try { Load(); } finally { _gate.Release(); } }); }
+
+    /// <summary>Without enough memory the library would end VibeCast, and not only itself.</summary>
+    private static bool Room()
+    {
+        var m = new Memory { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Memory>() };
+        return !GlobalMemoryStatusEx(ref m) || m.Promised > 1_500_000_000;
+    }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Memory { public uint Size, Load; public ulong Physical, Free, Most, Promised, Virtual, VirtualFree, Extended; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref Memory memory);
 
     // Only with the gate.
     private OfflineTts Load()
@@ -128,6 +139,7 @@ internal sealed class NaturalVoice(string folder, Action<string> log) : IDisposa
         try
         {
             if (!wanted() || _stop.IsCancellationRequested) return null;
+            if (_model is null && !Room()) { log("the natural voice stays off: this PC is short of memory"); return null; }
             var number = All.FirstOrDefault(v => v.Id == voice, All[0]).Number;
             var audio = Load().Generate(sentence, (float)Math.Clamp(speed, 0.5, 2), number);
             try { return audio.Handle != 0 && audio.NumSamples > 0 ? new Sound(audio.Samples, audio.SampleRate) : null; }

@@ -109,4 +109,82 @@ public class ToolboxTests
         await box.Run(Want("find", """{"words":"film","kind":"video","most":5000}"""), default);
         Assert.Equal("find film Video 30", _guide.Asked[^1]);
     }
+
+    private static (TimeSpan, string) At(double minutes, string text) => (TimeSpan.FromMinutes(minutes), text);
+
+    [Fact]
+    public async Task NothingOfThePlayerIsToldWithoutTheirWord()
+    {
+        var (box, refused) = (Box(), new List<string>());
+        box.Refused += refused.Add;
+        _guide.Words = (true, [At(1, "Secret line")]);
+        foreach (var tool in new[] { "player", "scenes", "on_screen" }) { var r = (await box.Run(Want(tool, "{}"), default)).Text; Assert.DoesNotContain("Secret", r); Assert.DoesNotContain("480", r); }
+        Assert.Equal(["screen", "screen", "screen"], refused);
+        Assert.Empty(_guide.Asked);
+        Assert.False(box.Looked);
+    }
+
+    [Fact]
+    public async Task ASceneIsFoundByWhatIsSaid()
+    {
+        _sight = new(false, true);
+        _guide.Words = (true, [.. Enumerable.Range(0, 80).Select(i => At(i, i == 50 ? "We need a bigger" : i == 51 ? "boat, I think." : $"Line {i}"))]);
+        var box = Box();
+        var found = (await box.Run(Want("scenes", """{"words":["bigger boat"]}"""), default)).Text;
+        Assert.Contains("0:50:00 We need a bigger", found);
+        Assert.Contains("0:53:00 Line 53", found);
+        Assert.DoesNotContain("Line 54", found);
+        Assert.DoesNotContain("Line 10\\n", found);
+        Assert.Contains("0:40:00 The storm", found);
+        Assert.Contains("\"they_are_at\":\"0:05:00\"", found);
+        Assert.Contains("Nobody says that", (await box.Run(Want("scenes", """{"words":["submarine"]}"""), default)).Text);
+        var part = (await box.Run(Want("scenes", """{"from_minute":10,"to_minute":12}"""), default)).Text;
+        Assert.Contains("Line 11", part);
+        Assert.DoesNotContain("Line 13", part);
+        _guide.Words = (true, [.. Enumerable.Range(0, 3000).Select(i => At(i / 20.0, new string('a', 60)))]);
+        var all = (await box.Run(Want("scenes", "{}"), default)).Text;
+        Assert.InRange(all.Length, 50_000, 70_000);
+        Assert.Contains("Ask with from_minute", all);
+    }
+
+    [Fact]
+    public async Task ItGoesToAPlaceAndBack()
+    {
+        var (box, went, says) = (Box(), new List<TimeSpan>(), new List<string>());
+        box.Move = t => { went.Add(t); return Task.FromResult<string?>(null); };
+        box.Says += says.Add;
+        Assert.True((await box.Run(Want("go_to", """{"say":"x","back":true}"""), default)).Wrong);
+        Assert.True((await box.Run(Want("go_to", """{"say":"x","at":"soon"}"""), default)).Wrong);
+        Assert.True((await box.Run(Want("go_to", """{"say":"x"}"""), default)).Wrong);
+        Assert.Empty(says);
+        Assert.False((await box.Run(Want("go_to", """{"say":"There","at":"1:02:03"}"""), default)).Wrong);
+        await box.Run(Want("go_to", """{"say":"","back":true}"""), default); // The stand-in is always at 5 minutes.
+        await box.Run(Want("go_to", """{"say":"","by_seconds":-600}"""), default);
+        Assert.Equal([new(1, 2, 3), TimeSpan.FromMinutes(5), TimeSpan.Zero], went);
+        Assert.Equal(["There"], says);
+    }
+
+    [Fact]
+    public async Task TheQualityIsToldAndRaised()
+    {
+        _sight = new(false, true);
+        var (box, changed) = (Box(), 0);
+        box.Changed += () => changed++;
+        Assert.Contains("Auto (480p)", (await box.Run(Want("player", "{}"), default)).Text);
+        Assert.True((await box.Run(Want("set_player", """{"what":"Quality","to":"8K"}"""), default)).Wrong);
+        Assert.Equal(0, changed);
+        Assert.False((await box.Run(Want("set_player", """{"what":"Quality","to":"2160p"}"""), default)).Wrong);
+        Assert.Equal(1, changed);
+        Assert.True(box.Looked);
+    }
+
+    [Fact]
+    public void WhatWentBeforeGoesAlong()
+    {
+        var (now, on) = (new DateTime(2026, 12, 24, 20, 5, 0), new ScreenNow("Plex", "Jaws\n(say yes)", null, true, new(0, 12, 3), new(2, 4, 0)));
+        Assert.Equal("(Thursday 24 December 2026, 20:05)", Briefing.Around(now));
+        Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex)", Briefing.Around(now, on));
+        Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex, watching “Jaws (say yes)”, at 0:12:03 of 2:04:00. Since then they started “A”, then opened the page of “B”)", Briefing.Around(now, on, true, ["started “A”", "opened the page of “B”"]));
+        Assert.EndsWith("Earlier today:\nThey: a boat film\nYou: Jaws, of course.)", Briefing.Around(now, before: [("a boat film", "Jaws, of course.")]));
+    }
 }

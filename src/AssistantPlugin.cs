@@ -12,7 +12,9 @@ namespace VibeCast.Assist;
 public sealed class AssistantPlugin : IPlugin, IAnswerers
 {
     /// <summary>For so long a closed conversation goes on where it was when something else is asked.</summary>
-    private static readonly TimeSpan Remembers = TimeSpan.FromMinutes(8);
+    private static readonly TimeSpan Remembers = TimeSpan.FromHours(3), Fresher = TimeSpan.FromMinutes(8);
+    /// <summary>All of a conversation is sent with each question. After a while a long one goes on with only what was said, and a very long one at once.</summary>
+    private const int Long = 60_000, TooLong = 500_000;
     private IPluginHost _host = null!;
     private AssistantSettings _settings = new();
     private ChatGptPlan _plan = null!;
@@ -23,6 +25,12 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private Sentences _sentences = new();
     private Action? _resume;
     private DateTime _last;
+    private readonly List<(string Asked, string Said)> _past = []; // Only in memory, and only of this conversation.
+    private readonly List<string> _did = [];
+    private readonly System.Text.StringBuilder _answer = new();
+    private TimeSpan? _goes; // Where it plays from once the page closes.
+    private bool _leaves; // The page closes by itself once the answer was read or heard.
+    private System.Windows.Threading.DispatcherTimer? _leaving;
     private string _asked = "";
     private byte[]? _sound; // Of the last question, to ask it again. It goes with the page.
     private volatile HashSet<string>? _titles;
@@ -71,7 +79,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private void Changed() { StopKeys(); Forget(); PlanModels = []; Read(); }
 
     /// <summary>The next question begins a new conversation. Needed whenever somebody else answers, or it is told something else.</summary>
-    internal void Forget() { _talk?.Close(); _talk = null; Hush(); }
+    internal void Forget() { _talk?.Close(); _talk = null; _past.Clear(); _did.Clear(); Hush(); }
 
     // ---- What is said ----
 
@@ -93,7 +101,12 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     {
         Hush();
         if (UsesNatural) Natural.Warm();
-        if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) { _talk?.Close(); _talk = null; }
+        Stay();
+        _leaves = false;
+        var rested = DateTime.UtcNow - _last;
+        if (_talk is not null && _page is null && rested > Remembers) Forget();
+        if (_talk is { } old && old.Size > (rested > Fresher ? Long : TooLong)) { old.Close(); _talk = null; }
+        var recalls = _talk is null ? _past.TakeLast(6).ToList() : [];
         if (_page is null)
         {
             var page = _page = new TalkScreen(this, _host, _host.Playing);
@@ -119,29 +132,35 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             talk = _talk;
         }
         catch (Trouble e) { if (_page == page0 && _asked == words) page0.Ended(e); return; }
-        // The app is named only when they let it see the screen.
-        string? app = null;
-        if (_settings.Screen) app = (await _host.Guide.Now()).App;
-        if (_talk == talk && _page is not null && _asked == words) await talk.Ask(words, Briefing.Around(DateTime.Now, app) + note, sound);
+        // The app is named only when they let it see the screen, and what plays only after they have asked about it.
+        var on = _settings.Screen ? await _host.Guide.Now() : null;
+        if (_talk != talk || _page is null || _asked != words) return;
+        var around = Briefing.Around(DateTime.Now, on, talk.Looked, _did, recalls);
+        _did.Clear();
+        _answer.Clear();
+        await talk.Ask(words, around + note, sound);
     }
 
     private Talk Begin(IMind mind)
     {
-        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do };
+        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do, Move = Go };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
+        tools.Changed += () => { if (Now()) _leaves = true; };
         tools.Shows += s => { if (Now()) _page!.Show(s); };
         tools.Offers += r => { if (Now()) _page!.Offer(r); };
         tools.Refused += w => { if (Now()) _page!.Refuse(w); };
         talk.Doing += d => { if (Now()) _page!.Doing(d); };
-        talk.Says += t => { if (!Now()) return; _page!.Write(t); if (_settings.Aloud) foreach (var s in _sentences.Add(t)) Speak(s); };
+        talk.Says += t => { if (!Now()) return; _answer.Append(t); _page!.Write(t); if (_settings.Aloud) foreach (var s in _sentences.Add(t)) Speak(s); };
         talk.Ended += e =>
         {
             _last = DateTime.UtcNow;
+            if (_talk == talk && e is null && _answer.Length > 0) { _past.Add((_asked, _answer.ToString())); if (_past.Count > 12) _past.RemoveAt(0); }
             if (!Now()) return;
             if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
             _page!.Ended(e);
+            if (e is null && _leaves) LeaveSoon();
         };
         return talk;
     }
@@ -238,7 +257,35 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     // ---- What the page does ----
 
-    internal void Used() => _last = DateTime.UtcNow;
+    /// <summary>A button was pressed, so the page stays until they close it.</summary>
+    internal void Used() { _last = DateTime.UtcNow; Stay(); }
+    private void Stay() { _leaving?.Stop(); _leaving = null; }
+
+    /// <summary>Goes there at once, so that the picture is there behind the answer. It plays on when the page closes.</summary>
+    private async Task<string?> Go(TimeSpan at)
+    {
+        if (await _host.Guide.Seek(at, false) is { } wrong) return wrong;
+        if (_page is null) return null;
+        (_goes, _leaves) = (at, true);
+        return null;
+    }
+
+    /// <summary>Lets them read or hear the answer first, and then see what they asked for.</summary>
+    private void LeaveSoon()
+    {
+        Stay();
+        var (page, from) = (_page, Environment.TickCount64);
+        var least = Math.Clamp(1500 + _answer.Length * (_settings.Aloud ? 20 : 45), 1800, 9000);
+        var leaving = _leaving = new() { Interval = TimeSpan.FromMilliseconds(150) };
+        leaving.Tick += (_, _) =>
+        {
+            if (_page != page) { leaving.Stop(); return; }
+            if (Environment.TickCount64 - from < least || _speaker?.Busy == true) return;
+            Stay();
+            _host.ShowOver(null);
+        };
+        leaving.Start();
+    }
     internal void StopAnswer() { Hush(); _talk?.Stop(); }
     internal void Again() => Ask(_asked, sound: _settings.SendsSound ? _sound : null);
     internal bool LimitReached(Trouble? t) => UsesPlan && t?.Message.Contains("no usage left", StringComparison.Ordinal) == true;
@@ -257,7 +304,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         var history = what == "history";
         _host.ShowMenu(() =>
         [
-            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)", _settings.SendsSound ? _sound : null); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"The app and title you have on, and what was said in it so far, go to {Who} when you ask about it. Never a picture." },
+            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)", _settings.SendsSound ? _sound : null); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"When you ask, the app, title and subtitles of what's on go to {Who}. Never a picture." },
             new("Not now", () => { }) { Icon = MenuIcons.Leave, Help = "Nothing changes. You can allow it later in the settings." },
         ], history ? "Send what I watched?" : "Send what's on?");
     }
@@ -265,15 +312,22 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal void Menu(Pick p) => _host.ShowMenu(() =>
     {
         var all = new List<MenuItem>();
-        if (p.Plays) all.Add(new("Play", () => _ = Do(p, "play"), Then.Leave) { Icon = MenuIcons.Play });
-        if (!p.Plays || p.Kind == PickKind.Film) all.Add(new("Open its page", () => _ = Do(p, "page"), Then.Leave) { Icon = MenuIcons.About });
-        if (_host.Guide.HasQueue) all.Add(new("Add to queue", () => _ = Do(p, "queue")) { Icon = MenuIcons.Rows });
+        if (p.Plays) all.Add(new("Play", () => _ = Does(p, "play"), Then.Leave) { Icon = MenuIcons.Play });
+        if (!p.Plays || p.Kind == PickKind.Film) all.Add(new("Open its page", () => _ = Does(p, "page"), Then.Leave) { Icon = MenuIcons.About });
+        if (_host.Guide.HasQueue) all.Add(new("Add to queue", () => _ = Does(p, "queue")) { Icon = MenuIcons.Rows });
         all.Add(new("More like this", () => Ask($"More like {p.Title}")) { Icon = MenuIcons.Plus });
         return all;
     }, p.Title);
 
     /// <summary>What OK does: films and series open their page, and the rest starts.</summary>
-    internal void Choose(Pick p) => _ = Do(p, p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
+    internal void Choose(Pick p) => _ = Does(p, p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
+
+    /// <summary>They chose it themselves, which the assistant hears of with the next question.</summary>
+    internal Task<string?> Does(Pick p, string how)
+    {
+        _did.Add($"{how switch { "play" => "started", "queue" => "added to the queue", _ => "opened the page of" }} “{p.Title}”");
+        return Do(p, how);
+    }
 
     internal async Task<string?> Do(Pick p, string how)
     {
@@ -284,7 +338,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             return no;
         }
         // Whatever was paused is left for this, so it stays paused.
-        _resume = null;
+        (_resume, _goes) = (null, null);
         _host.ShowOver(null);
         var wrong = how == "play" ? await _host.Guide.Play(p) : await _host.Guide.Open(p);
         if (wrong is not null) _host.Tell("Assistant", wrong, MenuIcons.About);
@@ -298,8 +352,14 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         _sound = null;
         _last = DateTime.UtcNow;
         StopAnswer();
-        var resume = _resume;
-        _resume = null;
-        resume?.Invoke();
+        Stay();
+        var (resume, goes) = (_resume, _goes);
+        (_resume, _goes, _leaves) = (null, null, false);
+        if (goes is { } at) _ = PlayFrom(at, resume); else resume?.Invoke();
+    }
+
+    private async Task PlayFrom(TimeSpan at, Action? resume)
+    {
+        if (await _host.Guide.Seek(at, true) is not null) resume?.Invoke();
     }
 }

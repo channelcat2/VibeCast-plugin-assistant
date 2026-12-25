@@ -33,6 +33,9 @@ internal sealed class Speaker(NaturalVoice natural, Action<string> log) : IDispo
     /// <summary>Whether it can be heard now. May come on any thread.</summary>
     public event Action<bool>? Talks;
 
+    /// <summary>Something is still to be said.</summary>
+    public bool Busy => _playing;
+
     /// <summary>Call on the interface thread.</summary>
     public void Say(string sentence)
     {

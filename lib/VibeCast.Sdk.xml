@@ -1078,6 +1078,34 @@
         <member name="P:VibeCast.ScreenStory.Whole">
             <summary>The lines are the whole of it from the beginning, and not only those that were on the screen.</summary>
         </member>
+        <member name="T:VibeCast.PlayerChoice">
+            <summary>Something that can be chosen about what plays, by the names its menu has too. Since version 31.</summary>
+            <param name="Name">"Quality", "Subtitles", "Audio" or "Speed".</param>
+            <param name="Now">What it is. Empty when that is not known.</param>
+        </member>
+        <member name="M:VibeCast.PlayerChoice.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>Something that can be chosen about what plays, by the names its menu has too. Since version 31.</summary>
+            <param name="Name">"Quality", "Subtitles", "Audio" or "Speed".</param>
+            <param name="Now">What it is. Empty when that is not known.</param>
+        </member>
+        <member name="P:VibeCast.PlayerChoice.Name">
+            <summary>"Quality", "Subtitles", "Audio" or "Speed".</summary>
+        </member>
+        <member name="P:VibeCast.PlayerChoice.Now">
+            <summary>What it is. Empty when that is not known.</summary>
+        </member>
+        <member name="T:VibeCast.PlayerInfo">
+            <summary>What the player that is on can do, and what it does. Since version 31.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Moves">
+            <summary>It goes to other places of the film. Not so for something live, or while the host of a party decides.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Best">
+            <summary>It takes the best there is by itself, so that nothing can be raised: the untouched file of a library, or a service that adapts to the connection.</summary>
+        </member>
+        <member name="P:VibeCast.PlayerInfo.Facts">
+            <summary>What its page of details says, such as "Picture" and "3840 × 1600".</summary>
+        </member>
         <member name="T:VibeCast.IGuide">
             <summary>
             Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
@@ -1101,6 +1129,22 @@
         </member>
         <member name="M:VibeCast.IGuide.Story(System.Threading.CancellationToken)">
             <summary>More about the title of <see cref="M:VibeCast.IGuide.Now"/>, which may take a moment to fetch. Since version 30.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Player(System.Threading.CancellationToken)">
+            <summary>The player of what is on, or null when nothing plays. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Script(System.Threading.CancellationToken)">
+            <summary>
+            What is said in all of it, also later, to find a scene somebody asks for. That is more than they may want to know. Whole says that nothing is
+            missing. Since version 31.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)">
+            <summary>Goes to this place, as with the timeline. Says what is wrong, or null. Since version 31.</summary>
+            <param name="plays">It goes on from there. Otherwise it stays paused if it was.</param>
+        </member>
+        <member name="M:VibeCast.IGuide.Choose(System.String,System.String)">
+            <summary>Picks one of the <see cref="P:VibeCast.PlayerInfo.Choices"/>, for what is on now. Says what is wrong, or null. Since version 31.</summary>
         </member>
         <member name="P:VibeCast.IGuide.HasQueue">
             <summary>There is a party with a queue that the person may add to.</summary>
@@ -1267,6 +1311,9 @@
         <member name="P:VibeCast.MenuItem.Relists">
             <summary>With Then.Stay: the list has other lines once it is done, or the same ones in another order.</summary>
         </member>
+        <member name="P:VibeCast.MenuItem.Faint">
+            <summary>It has no effect now, and is only there to be seen.</summary>
+        </member>
         <member name="T:VibeCast.MenuWriting">
             <summary>What a line of a menu asks for. Start is offered: OK takes it, and the first letter replaces it. Done says what is wrong with the text, or null.</summary>
         </member>
@@ -1414,6 +1461,9 @@
         </member>
         <member name="P:VibeCast.Option.Of">
             <summary>The apps it is about, by their ids. It is among their own settings too.</summary>
+        </member>
+        <member name="P:VibeCast.Option.Faint">
+            <summary>It has no effect now, for its plugin is off.</summary>
         </member>
         <member name="P:VibeCast.Option.Picture">
             <summary>Shown above the explanation in place of the icon, and drawn again after each change.</summary>

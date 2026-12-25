@@ -25,6 +25,12 @@ internal sealed class FakeGuide : IGuide
     public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", true, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
     public ScreenStory Tale { get; set; } = ScreenStory.None;
     public Task<ScreenStory> Story(CancellationToken ct = default) => Task.FromResult(Tale);
+    public PlayerInfo? Plays { get; set; } = new() { Moves = true, Choices = [new("Quality", "Auto (480p)", ["Auto", "2160p", "480p"])], Facts = [("Picture", "854 × 480")], Chapters = [(TimeSpan.FromMinutes(40), "The storm")] };
+    public Task<PlayerInfo?> Player(CancellationToken ct = default) => Task.FromResult(Plays);
+    public (bool, IReadOnlyList<(TimeSpan, string)>) Words { get; set; } = (true, []);
+    public Task<(bool Whole, IReadOnlyList<(TimeSpan At, string Text)> Lines)> Script(CancellationToken ct = default) => Task.FromResult(Words);
+    public Task<string?> Seek(TimeSpan at, bool plays) { Asked.Add($"seek {at} {plays}"); return Task.FromResult<string?>(null); }
+    public Task<string?> Choose(string name, string option) { Asked.Add($"choose {name} {option}"); return Task.FromResult(Plays!.Choices.Any(c => c.Name == name && c.Options.Contains(option)) ? null : "There is no such choice now."); }
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);

@@ -245,7 +245,7 @@ internal sealed class TalkScreen : Screen
                 return true;
             case Nav.Select when _at < 0: return _chips.OnNav(key);
             case Nav.Select: Sounds.Play(Cue.Select); _plugin.Choose(_rows[_at].Pick); return true;
-            case Nav.PlayPause or Nav.Play when _at >= 0 && !_plugin.Talking: _ = _plugin.Do(_rows[_at].Pick, "play"); return true;
+            case Nav.PlayPause or Nav.Play when _at >= 0 && !_plugin.Talking: _ = _plugin.Does(_rows[_at].Pick, "play"); return true;
             case Nav.Menu when _at >= 0: _plugin.Menu(_rows[_at].Pick); return true;
             case Nav.Stop or Nav.Pause or Nav.PlayPause: if (_busy) _plugin.StopAnswer(); else _plugin.Hush(); return true;
             case Nav.Back: Sounds.Play(Cue.Back); return false;

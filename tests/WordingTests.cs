@@ -8,6 +8,7 @@ public class WordingTests
     [Theory]
     [InlineData("give me a christmas vibe"), InlineData("something funny for tonight"), InlineData("what should we watch"), InlineData("who plays the detective in this"), InlineData("I'm in the mood for a western")]
     [InlineData("who is that"), InlineData("what did they just say"), InlineData("what happened so far"), InlineData("where do I know this actor from"), InlineData("recommend a game for two"), InlineData("hey Claude, inception"), InlineData("ask gemini for a quiet film"), InlineData("a film about a heist that goes wrong in the snow with twins")]
+    [InlineData("skip to the part where they find the boat"), InlineData("take me back to where I was"), InlineData("show me the scene with the shark"), InlineData("check the quality"), InlineData("make the picture better quality"), InlineData("go back five minutes"), InlineData("turn on subtitles"), InlineData("is this 4k"), InlineData("jump to the storm")]
     public void AWishGoesToTheAssistant(string heard) => Assert.True(Wording.IsWish(heard));
 
     [Theory]

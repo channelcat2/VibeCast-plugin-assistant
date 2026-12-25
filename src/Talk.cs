@@ -20,6 +20,9 @@ internal sealed class Talk
     }
 
     public bool Busy => _stop is not null;
+    /// <summary>How many letters it has been told so far. All of them go along with every question.</summary>
+    public int Size { get; private set; }
+    public bool Looked => _tools.Looked;
     public event Action<string>? Says;
     /// <summary>What it is doing, for the line beside it. Null when it only thinks.</summary>
     public event Action<string?>? Doing;
@@ -42,6 +45,7 @@ internal sealed class Talk
         _running = ended.Task;
         var asked = sound is null ? words : $"(They said this aloud. The recording is attached, and is what counts. This PC understood: “{words}”, which may be wrong.)";
         _mind.Hear(around.Length > 0 ? $"{around}\n\n{asked}" : asked, sound);
+        Size += around.Length + asked.Length;
         try { await Answer(stop.Token); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { _mind.Back(); }
         catch (Trouble e) { _mind.Back(); trouble = e; }
@@ -74,8 +78,9 @@ internal sealed class Talk
             var results = await Task.WhenAll(wants.Select(w => Do(w, ct)));
             ct.ThrowIfCancellationRequested();
             _mind.Hear(results);
+            Size += results.Sum(r => r.Text.Length);
             // When all is said and shown there is nothing left to answer. It hears that along with the next question.
-            if (_said && wants.All(w => w.Name is Toolbox.Show or Toolbox.Open) && results.All(r => !r.Wrong)) { _said = false; return; }
+            if (_said && wants.All(w => w.Name is Toolbox.Show or Toolbox.Open or Toolbox.Go) && results.All(r => !r.Wrong)) { _said = false; return; }
             Doing?.Invoke(null);
         }
         _said = false;

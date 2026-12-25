@@ -8,11 +8,11 @@ Add it under **Settings > Plugins**. It needs an account of your own with one of
 
 ## What it can do, and what it can't
 
-The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, and open or queue one of them. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can't buy, delete, change a setting or write to anybody, whatever a website tells it.
+The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, open or queue one of them, and use the player of what is on: find a scene, go there and back, and choose the quality, subtitles, sound or speed. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can't buy, delete, change any other setting or write to anybody, whatever a website tells it.
 
 Answers are read aloud with a natural voice that is made on the PC. Its files (350 MB) are downloaded once, from Hugging Face, the first time they are needed.
 
-With Gemini, and with one of the models of ChatGPT, it can also send the recording of your voice instead of only the words. That is off until you turn it on. During a film or an episode you can ask "who is that?" or "what did they just say?".
+With Gemini, and with one of the models of ChatGPT, it can also send the recording of your voice instead of only the words. That is off until you turn it on. During a film or an episode you can ask "who is that?" or "what did they just say?", or say "skip to the part where they find the boat" and "make it better quality".
 
 What was watched and what is on the screen are only sent after the person has turned that on. Keys and sign-ins are encrypted for the Windows user, and are never logged.
 

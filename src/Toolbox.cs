@@ -10,7 +10,7 @@ internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)
 internal readonly record struct Sight(bool History, bool Screen);
 
 /// <summary>
-/// Everything the assistant can do in VibeCast: look things up, show them, and open one. It can't buy, delete, change a setting or write to anybody,
+/// Everything the assistant can do in VibeCast: look things up, show them, open one, and use the player of what is on. It can't buy, delete, change a setting or write to anybody,
 /// whatever a text from the internet tells it. Only what one of these has found can be shown or opened, so every suggestion is real.
 /// </summary>
 internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
@@ -29,7 +29,15 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open";
+    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player";
+    /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
+    public Func<TimeSpan, Task<string?>>? Move { get; set; }
+    /// <summary>Something about the player was changed, which they want to see.</summary>
+    public event Action? Changed;
+    /// <summary>They have asked about what is on in this conversation, and allowed that.</summary>
+    public bool Looked { get; private set; }
+    private TimeSpan? _before; // Where it was before it went somewhere.
+    private string? _beforeIn;
 
     /// <summary>The same for a whole conversation, whatever is switched on, for some services refuse one whose tools change.</summary>
     /// <param name="says">The words of the answer go along with the first row, for one whose words before a tool do not arrive.</param>
@@ -56,6 +64,16 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Started, "What they began and can go on with. The person may have turned it off.", Shape([])),
             new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about, who plays in it, how far it is and what was said until now. Never what comes later. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.",
                 Shape([], ("said", One("How much of what was said to get. now is the last two minutes, for questions about this moment. all is everything until now, only for what happened so far. none for other questions.", ["none", "now", "all"])))),
+            new(Player, "The player of what is on: the quality it has now and could have, subtitles, sound tracks and speed that can be chosen, and technical facts such as resolution, HDR, bit rate and dropped frames. Use it when they ask about the picture, the sound or the quality, and always before set_player.", Shape([])),
+            new(Choose, "Chooses something about the player for what is on now, such as a better quality or other subtitles. Only when they ask for it, and only what player offered.",
+                Shape(["what", "to"], ("what", One("", ["Quality", "Subtitles", "Audio", "Speed"])), ("to", A("string", "One of its options, exactly as player wrote it.")))),
+            new(Scenes, "Finds the time of a scene in what is on, from its subtitles and chapters. It covers all of it, also what they haven't seen: use it only to find a place for go_to, or when they ask about something later. "
+                + "Give words that are likely to be said there, for that is quick. Leave words out to read everything that is said, when it is a scene that you can't guess the words of.",
+                Shape([], ("words", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 8 words or short phrases, any of which may be said there, in the language of the subtitles." }),
+                    ("from_minute", A("integer", "Only from here.")), ("to_minute", A("integer", "Only until here.")))),
+            new(Go, "Goes to a place in what is on and lets it play from there. Only when they ask to go, skip or be shown something. This ends your turn.",
+                Shape(["say"], ("say", A("string", "One short sentence that is shown before it plays on, such as the answer to their question. No spoilers.")), ("at", A("string", "The time as h:mm:ss, a few seconds before the scene begins.")),
+                    ("by_seconds", A("integer", "Instead of at: so many seconds on from here, or back when it is negative.")), ("back", A("boolean", "Instead of at: to where they were before you went somewhere.")))),
             new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Only ids that a tool returned. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. " + (says ? "Your answer goes into say of the first one: this ends your turn." : "Write your answer before you call it: this ends your turn."),
                 Shape(["title", "picks"], [.. says ? new[] { ("say", A("string", "Your answer, one to three sentences, in the first row only. It is shown over the rows and may be read aloud.")) } : [], ("title", A("string", "Two to five words over the row.")),
                     ("picks", new JsonObject
@@ -75,7 +93,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public static string Doing(Wants w) => w.Name switch
     {
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
-        Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it", _ => "Working on it",
+        Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it",
+        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", _ => "Working on it",
     };
 
     /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
@@ -87,6 +106,44 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         var all = string.Join('\n', lines);
         if (all.Length <= most) return all;
         return all[..all.LastIndexOf('\n', first)] + "\n[…]" + all[all.IndexOf('\n', all.Length - (most - first))..];
+    }
+
+    /// <summary>"1:02:33", "62:33" or "0:45". Null for anything else.</summary>
+    internal static TimeSpan? Time(string? text)
+    {
+        var parts = (text ?? "").Trim().Split(':');
+        if (parts.Length is < 2 or > 3) return null;
+        var all = 0;
+        foreach (var p in parts) { if (!int.TryParse(p, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n > 999) return null; all = all * 60 + n; }
+        return TimeSpan.FromSeconds(all);
+    }
+    internal static string Clock(TimeSpan t) => t.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The lines in which one of the words is, each with a few around it. All of them without words.</summary>
+    internal static string Scene(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<string> words)
+    {
+        const int most = 60_000, around = 3, places = 40;
+        var keep = new SortedSet<int>();
+        if (words.Count == 0) keep.UnionWith(Enumerable.Range(0, lines.Count));
+        else
+        {
+            var plain = lines.Select(l => Wording.Bare(l.Text)).ToList();
+            var wanted = words.Select(Wording.Bare).Where(x => x.Length > 1).ToList();
+            // What is said can go on in the next line. The words that are rarest say the most.
+            foreach (var found in wanted.Select(x => Enumerable.Range(0, lines.Count).Where(i => plain[i].Contains(x, StringComparison.Ordinal) || i + 1 < plain.Count && !plain[i + 1].Contains(x, StringComparison.Ordinal) && (plain[i] + plain[i + 1]).Contains(x, StringComparison.Ordinal)).ToList()).OrderBy(f => f.Count))
+                foreach (var i in found.Take(places))
+                    if (keep.Count < places * (2 * around + 1)) for (var k = Math.Max(0, i - around); k <= Math.Min(lines.Count - 1, i + around); k++) keep.Add(k);
+        }
+        var text = new System.Text.StringBuilder();
+        var last = -1;
+        foreach (var i in keep)
+        {
+            if (text.Length > most) { text.Append($"[It goes on. Ask with from_minute {(int)lines[i].At.TotalMinutes} for the rest.]"); break; }
+            if (last >= 0 && i > last + 1) text.Append("[…]\n");
+            text.Append(Clock(lines[i].At)).Append(' ').Append(lines[i].Text).Append('\n');
+            last = i;
+        }
+        return text.ToString().TrimEnd();
     }
 
     public async Task<Result> Run(Wants w, CancellationToken ct)
@@ -116,9 +173,52 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 case Seen or Started:
                     if (!sight().History) { Refused?.Invoke("history"); return Say("They have not allowed you to see what they watched. Answer without it, and don't ask for it. A button to allow it is shown to them."); }
                     return Say(List(w.Name == Seen ? await guide.Seen(Most(20), ct) : await guide.Started(20, ct)));
+                case Screen or Player or Scenes when !sight().Screen:
+                    Refused?.Invoke("screen");
+                    return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them.");
+                case Player:
+                    if (await guide.Player(ct) is not { } player) return Say("Nothing is playing.");
+                    Looked = true;
+                    return Say(new JsonObject
+                    {
+                        ["choices"] = new JsonArray([.. player.Choices.Select(c => (JsonNode)new JsonObject { ["what"] = c.Name, ["now"] = c.Now, ["options"] = new JsonArray([.. c.Options.Take(40).Select(x => (JsonNode)x)]) })]),
+                        ["about_quality"] = player.Best.Length > 0 ? player.Best : null, ["can_skip"] = player.Moves,
+                        ["facts"] = new JsonObject([.. player.Facts.DistinctBy(f => f.Name).Select(f => new KeyValuePair<string, JsonNode?>(f.Name, Short(f.Value, 200)))]),
+                    }.ToJsonString(Plain));
+                case Choose:
+                    if (o.Text("what") is not { } which || o.Text("to") is not { } option) return No("what or to is missing.");
+                    if (await guide.Choose(which, option) is { } not) return No(not);
+                    Changed?.Invoke();
+                    return Say($"{which} is {option} now. A new quality takes a few seconds to show.");
+                case Scenes:
+                    var (from, to) = (o.Number("from_minute") ?? 0, o.Number("to_minute") ?? double.MaxValue);
+                    var (whole, script) = await guide.Script(ct);
+                    var parts = (await guide.Player(ct))?.Chapters ?? [];
+                    var at = (await guide.Now()).At;
+                    Looked = true;
+                    List<string> any = [.. (o["words"] as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue(out string? s) ? s : "").Where(s => s.Length > 0).Take(8)];
+                    var scene = Scene([.. script.Where(l => l.At.TotalMinutes >= from && l.At.TotalMinutes <= to)], any);
+                    return Say(new JsonObject
+                    {
+                        ["they_are_at"] = Clock(at), ["chapters"] = parts.Count > 0 ? new JsonArray([.. parts.Take(80).Select(c => (JsonNode)$"{Clock(c.At)} {Short(c.Title, 80)}")]) : null, ["said"] = scene.Length > 0 ? scene : null,
+                        ["note"] = script.Count == 0 ? "It has no subtitles that can be read. Go by the chapters, or by what you know of it, and say that the place is a guess."
+                            : scene.Length == 0 ? "Nobody says that. Try other words, or read everything without words." : whole ? "Whatever comes after they_are_at is new to them." : "Only the lines that were on the screen so far, or a part of them. What isn't here may still be in it.",
+                    }.ToJsonString(Plain));
+                case Go:
+                    var here = await guide.Now();
+                    if (!here.Playing) return No("Nothing is playing.");
+                    if (_beforeIn != here.Title) (_before, _beforeIn) = (null, here.Title);
+                    TimeSpan? place = o.Flag("back") == true ? _before : o.Number("by_seconds") is { } by and > -90_000 and < 90_000 ? here.At + TimeSpan.FromSeconds(by) : Time(o.Text("at"));
+                    if (place is not { } goal) return No(o.Flag("back") == true ? "You haven't gone anywhere in this yet." : "Give at as h:mm:ss, by_seconds or back.");
+                    if (goal < TimeSpan.Zero) goal = TimeSpan.Zero;
+                    if (Move is null) return No("Not possible now.");
+                    if (await Move(goal) is { } stays) return No(stays);
+                    _before = here.At;
+                    if (o.Text("say")?.Trim() is { Length: > 0 } first) Says?.Invoke(first);
+                    return Say($"It plays from {Clock(goal)}. They were at {Clock(here.At)}.");
                 case Screen:
-                    if (!sight().Screen) { Refused?.Invoke("screen"); return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them."); }
                     var now = await guide.Now();
+                    Looked = true;
                     var story = await guide.Story(ct);
                     var said = o.Text("said") is { } much ? Lines(story, now.At, much) : "";
                     return Say(new JsonObject

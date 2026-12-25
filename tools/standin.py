@@ -17,6 +17,19 @@ def plan(words, results):
     ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
+    if "take me back" in w:
+        return [("call", "go_to", {"say": "Back to where you were.", "back": True})] if not results else [("say", "I couldn't go back.")]
+    if "skip to" in w:
+        if not results: return [("call", "scenes", {"words": [w.split()[-1].strip(".?!")]})]
+        if not results[0].startswith("{"): return [("say", "I can't see what's on, so I can't find that scene.")]
+        lines = [l for l in (json.loads(results[0]).get("said") or "").splitlines() if w.split()[-1].strip(".?!") in l.lower()]
+        return [("call", "go_to", {"say": "This is where it's said. Here we go.", "at": lines[0].split()[0]})] if lines else [("say", "I can't find that scene.")]
+    if "quality" in w:
+        if not results: return [("call", "player", {})]
+        if not results[0].startswith("{"): return [("say", "I can't see what's on.")]
+        p = json.loads(results[0]); q = next((c for c in p["choices"] if c["what"] == "Quality"), None); best = q and next(o for o in q["options"] if o != "Auto")
+        if q and len(results) == 1: return [("call", "set_player", {"what": "Quality", "to": best})]
+        return [("say", f"It was {q['now']}, so I raised it to {best}." if q else f"This is as good as it gets: {p['facts'].get('Picture')}, {p['facts'].get('Dynamic range')}.")]
     if "watching" in w or "who is" in w or "did they" in w or "so far" in w:
         if not results: return [("call", "on_screen", {"said": "all" if "so far" in w else "now"})]
         if not results[0].startswith("{"): return [("say", "I can't see what's on. Which title is it?")]
