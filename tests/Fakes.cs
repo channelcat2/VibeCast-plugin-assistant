@@ -32,6 +32,11 @@ internal sealed class FakeGuide : IGuide
     public Task<IReadOnlyList<Pick>> Suggest(PickWish wish, CancellationToken ct = default) { Asked.Add($"suggest {wish.Kind} {wish.Genre} {wish.Light} {wish.MostMinutes}"); return Task.FromResult<IReadOnlyList<Pick>>([Film(3)]); }
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
     public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
+    public Task<IReadOnlyList<Pick>> Seen(SeenWish wish, CancellationToken ct = default)
+    {
+        Asked.Add($"seen {wish.Words} {wish.Where} {wish.Kind} {wish.Since} {wish.Until} {wish.Most}");
+        return Task.FromResult<IReadOnlyList<Pick>>(wish.Where == "Hulu" ? [] : [Film(4)]);
+    }
     public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
     public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", Shows, "About", !Idle, Stands ? TimeSpan.Zero : TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(Runs ? _looks++ : 0), Live ? TimeSpan.Zero : TimeSpan.FromMinutes(90))); }
     public ScreenStory Tale { get; set; } = ScreenStory.None;
@@ -63,6 +68,7 @@ internal sealed class FakeGuide : IGuide
     public Task<AheadScript?> Ahead(Pick pick, CancellationToken ct = default) { Asked.Add($"ahead {pick.Id}"); return Task.FromResult(Reads); }
     public Task<string?> Play(Pick pick, TimeSpan? at, Task? ready = null) { Asked.Add($"play {pick.Id} {at}"); return Task.FromResult<string?>(null); }
     public Task<string?> Queue(Pick pick) => Task.FromResult<string?>(null);
+    public Task<string?> Search(string words, string? app) => Task.FromResult<string?>(null);
     public Task<string?> Search(string words) => Task.FromResult<string?>(null);
 }
 

@@ -78,6 +78,7 @@ internal sealed class TalkScreen : Screen
         _words?.End();
         (_busy, _moved, _refused, _trouble, _replies) = (true, false, null, null, []);
         _shelves.Clear();
+        HasFound = false;
         _turn = new StackPanel { Margin = new(0, _column.Children.Count > 0 ? 44 : 0, 0, 0) };
         var asked = Ui.Label($"“{words}”", 25, Ui.Dim, maxWidth: 1300);
         asked.MaxHeight = 70;
@@ -117,6 +118,11 @@ internal sealed class TalkScreen : Screen
         _shelves.Add(shelf);
         if (_words is { } w) w.End();
     }
+
+    /// <summary>What VibeCast found by itself is there at once. The answer comes in above it.</summary>
+    public void Found(Shelf shelf) { _shelves.Add(shelf); Written(); HasFound = true; }
+    /// <summary>The last question has such a row.</summary>
+    public bool HasFound { get; private set; }
 
     public void Offer(IReadOnlyList<string> replies) { _replies = replies; if (!_busy) Chips(); }
     public void Refuse(string what) => _refused = what;
@@ -225,6 +231,7 @@ internal sealed class TalkScreen : Screen
             if (Offered?.Batch is { Count: > 0 } b) { if (b.Since == 0) b.Since = Environment.TickCount64; Add(b.Button, StartOffered); }
             if (_trouble is { Settings: true }) Add("Open the settings", _plugin.ShowSettings);
             if (_trouble is not null) Add("Try again", _plugin.Again);
+            if (_trouble is not null && _plugin.CanSearch) Add("Search instead", _plugin.SearchInstead);
             if (_plugin.LimitReached(_trouble)) Add("Manage usage", () => ChatGptPlan.Browse(ChatGptPlan.Usage));
             if (_refused is { } what) Add(what == "history" ? "Let it see what I watched" : "Let it see what's on", () => _plugin.Allow(what));
             foreach (var r in _replies) Add(r, () => _plugin.Ask(r));

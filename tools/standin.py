@@ -17,6 +17,7 @@ def plan(words, results):
     ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
+    if "looked it up as a title" in w: return [("say", "The first one is it, and it's in your library.")]
     if "upgrade all" in w:
         return [("call", "prepare_downloads", {"person": "Somebody", "to": "4k"})] if not results else [("say", results[0][:300])]
     if "downloads" in w:
@@ -45,6 +46,10 @@ def plan(words, results):
         if not results[0].startswith("{"): return [("say", "I can't see what's on. Which title is it?")]
         on = json.loads(results[0]); lines = (on.get("said") or on.get("about_said") or "").splitlines()
         return [("say", f"That's {on.get('title')}{', with ' + on['cast'][0] if on.get('cast') else ''}. The last thing they said was: {lines[-1] if lines else 'nothing'}")]
+    if "last week" in w:
+        if not results: return [("call", "recently_watched", {"kind": "series", "since_days": 14, "until_days": 5, "most": 5})]
+        if not results[0].startswith("["): return [("say", results[0])]
+        s = json.loads(results[0]); return [("say", f"That was **{s[0]['title']}** on {s[0]['where']}, {s[0]['watched_days_ago']} days ago. {s[0].get('detail', '')}"), ("call", "show", {"title": "Watched last week", "picks": pick(0, 5)})]
     if "like what i" in w:
         if not results: return [("call", "recently_watched", {})]
         return [("say", "I can't see what you've watched, so here is my best guess without it. Tell me one title you loved and I'll do better.")]

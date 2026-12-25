@@ -24,6 +24,11 @@ public class WordingTests
     }
 
     [Theory]
+    [InlineData("inception", "inception", null), InlineData("Cats on YouTube.", "Cats", "youtube"), InlineData("the office on Netflix", "the office", "netflix"), InlineData("what's up doc", "what's up doc", null)]
+    [InlineData("what should I watch on Netflix", null, null), InlineData("upgrade all the Clint Eastwood movies in Plex", null, null), InlineData("something funny", null, null), InlineData("who is that", null, null)]
+    public void OnlyANameIsLookedUpAtOnce(string heard, string? words, string? app) => Assert.Equal(words is null ? null : (words, app), Wording.Name(heard, t => t == "whatsupdoc"));
+
+    [Theory]
     [InlineData("hey claude, something cozy", "something cozy", true), InlineData("Ask ChatGPT for a comedy", "for a comedy", true), InlineData("claude", "claude", false), InlineData("a comedy", "a comedy", false)]
     public void ItsNameIsLeftOut(string heard, string words, bool called) => Assert.Equal((words, called), Wording.Plain(heard));
 

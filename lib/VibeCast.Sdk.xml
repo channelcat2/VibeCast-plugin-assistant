@@ -1097,6 +1097,21 @@
         <member name="P:VibeCast.DownloadNow.Detail">
             <summary>More of it, such as how long it takes and the quality. Empty when nothing is known.</summary>
         </member>
+        <member name="T:VibeCast.SeenWish">
+            <summary>Which part of what was watched and played is wanted. What is not set does not matter. Since version 35.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Words">
+            <summary>A part of the title.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Where">
+            <summary>The app, as people call it, such as Netflix or Plex.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Since">
+            <summary>Last watched so many days ago or later.</summary>
+        </member>
+        <member name="P:VibeCast.SeenWish.Until">
+            <summary>Last watched so many days ago or earlier.</summary>
+        </member>
         <member name="T:VibeCast.PickWish">
             <summary>What somebody is in the mood for. What is not set does not matter. Since version 29.</summary>
         </member>
@@ -1211,6 +1226,12 @@
         <member name="M:VibeCast.IGuide.Seen(System.Int32,System.Threading.CancellationToken)">
             <summary>What was watched or played last, the latest first.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Seen(VibeCast.SeenWish,System.Threading.CancellationToken)">
+            <summary>
+            Looks through all that was watched and played, in Plex, the apps and the games. The latest first, and last what was watched at an unknown time, which
+            only comes when no time is asked for. A series is there once, with the time it was watched last. Since version 35.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Started(System.Int32,System.Threading.CancellationToken)">
             <summary>What was begun and can go on.</summary>
         </member>
@@ -1277,6 +1298,9 @@
         <member name="M:VibeCast.IGuide.Search(System.String)">
             <summary>The plain search, with these words.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Search(System.String,System.String)">
+            <summary>The same in this app, such as "youtube". Null for the one in use. Since version 35.</summary>
+        </member>
         <member name="T:VibeCast.AppGame">
             <summary>One of the games of a plugin, for <see cref="P:VibeCast.PluginApp.Games"/>. Since version 29.</summary>
             <param name="Id">Stays the same.</param>
@@ -1301,16 +1325,16 @@
         </member>
         <member name="T:VibeCast.Assistant">
             <summary>
-            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
-            asks this for the rest. Since version 29.
+            Answers what somebody says into the remote. VibeCast does commands such as "pause" and "open Netflix" itself, and what is said into a box to type in
+            is written there. Everything else is offered to this first, and is a plain search when it isn't taken. Since version 29.
             </summary>
             <param name="Takes">Whether these words are for it. Must answer at once.</param>
             <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>
         </member>
         <member name="M:VibeCast.Assistant.#ctor(System.Func{System.String,System.Boolean},System.Action{System.String,System.Action})">
             <summary>
-            Answers what somebody says into the remote when it is more than a title or a command. VibeCast understands commands and searches itself, and only
-            asks this for the rest. Since version 29.
+            Answers what somebody says into the remote. VibeCast does commands such as "pause" and "open Netflix" itself, and what is said into a box to type in
+            is written there. Everything else is offered to this first, and is a plain search when it isn't taken. Since version 29.
             </summary>
             <param name="Takes">Whether these words are for it. Must answer at once.</param>
             <param name="Ask">They were said. What played waits, and goes on once the second is called. That is null when nothing did.</param>

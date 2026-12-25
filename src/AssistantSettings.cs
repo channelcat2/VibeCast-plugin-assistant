@@ -69,6 +69,8 @@ internal sealed class AssistantSettings
     public double Speed { get; set; } = 1;
     /// <summary>Only when it is called by its name.</summary>
     public bool ByName { get; set; }
+    /// <summary>Only a name, such as "Inception", is left to VibeCast's own search.</summary>
+    public bool NamesSearch { get; set; }
     public bool Internet { get; set; } = true;
     /// <summary>Whether answers come soon or are thought through.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))] public Pace Pace { get; set; }

@@ -68,8 +68,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 Shape([], ("kind", One("Leave it out for both.", ["film", "series"])), ("genre", One("One genre.", genres)), ("light", A("number", "-1 dark to 1 light.")), ("tense", A("number", "-1 calm to 1 tense.")),
                     ("think", A("number", "-1 pure fun to 1 thoughtful.")), ("hidden", A("number", "-1 very well known to 1 hidden gems.")), ("most_minutes", A("integer", "No longer than this.")), ("from_year", A("integer", "")), ("to_year", A("integer", "")),
                     ("own_library", A("boolean", "Only what is in their own library.")), ("not_seen", A("boolean", "Only what they have not watched.")), ("most", A("integer", "How many, 12 unless said otherwise.")))),
-            new(Seen, "What the person watched and played last, the latest first. Use it when their taste or what they already know matters to the answer, such as \"something like what I've been watching\". The person may have turned it off.",
-                Shape([], ("most", A("integer", "How many, 20 unless said otherwise.")))),
+            new(Seen, "What the person watched and played, the latest first: from Plex, Netflix, Crunchyroll and other apps, and games. Use it when their taste or what they already know matters to the answer, such as \"something like what I've been watching\", and for questions about it, such as \"what was that show I watched last week\" or \"have I seen this\". A series comes once, with the day it was watched last, and its detail is the episode they saw then. Ask only for the part you need. The person may have turned it off.",
+                Shape([], ("words", A("string", "Only titles with this in them.")), ("app", A("string", "Only from this app, such as Netflix.")), ("kind", One("Only this.", ["film", "series", "game"])),
+                    ("since_days", A("integer", "Only what was watched last at most so many days ago. 14 for last week.")), ("until_days", A("integer", "Only what was watched last at least so many days ago.")), ("most", A("integer", "How many, 20 unless said otherwise.")))),
             new(Started, "What they began and can go on with. The person may have turned it off.", Shape([])),
             new(Screen, "What is on the screen right now: the app, the title that is open or playing, what it is about, who plays in it, how far it is and what was said until now. Never what comes later. Use it whenever they say this, that, it, he, she or here, or ask about what they are watching. The person may have turned it off.",
                 Shape([], ("said", One("How much of what was said to get. now is the last two minutes, for questions about this moment. all is everything until now, only for what happened so far. none for other questions.", ["none", "now", "all"])))),
@@ -247,7 +248,11 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     }, ct)));
                 case Seen or Started:
                     if (!sight().History) { Refused?.Invoke("history"); return Say("They have not allowed you to see what they watched. Answer without it, and don't ask for it. A button to allow it is shown to them."); }
-                    return Say(List(w.Name == Seen ? await guide.Seen(Most(20), ct) : await guide.Started(20, ct)));
+                    if (w.Name == Started) return Say(List(await guide.Started(20, ct)));
+                    var past = await guide.Seen(new SeenWish { Words = Line("words"), Where = Line("app"), Kind = Kind(), Since = Days("since_days"), Until = Days("until_days"), Most = Most(20) }, ct);
+                    return Say(past.Count > 0 ? List(past) : "Nothing like that is in the history. It holds what VibeCast knows: Netflix and Crunchyroll tell theirs when they are opened in VibeCast, and of other apps only what was watched in VibeCast is known.");
+                    string? Line(string name) => o.Text(name)?.Trim() is { Length: > 0 and < 100 } text ? text : null;
+                    int? Days(string name) => o.Number(name) is { } n and >= 0 and < 40000 ? (int)n : null;
                 case Screen or Player or Scenes when !sight().Screen:
                     Refused?.Invoke("screen");
                     return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them.");
@@ -430,6 +435,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     }
     /// <summary>For so long it asks what can be had. What has not answered by then is left out and counted.</summary>
     internal TimeSpan Checks { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>What VibeCast looked up before anybody was asked, for the one who answers. It may be opened like whatever that finds itself.</summary>
+    public string Known(IReadOnlyList<Pick> picks) => List(picks);
 
     /// <summary>What was found, as it is told to the service. What it says of the person goes along only when they allow that.</summary>
     private string List(IReadOnlyList<Pick> picks)

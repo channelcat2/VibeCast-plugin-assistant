@@ -6,9 +6,9 @@ namespace VibeCast.Assist;
 /// <summary>The section of the assistant in the settings.</summary>
 internal static class SettingsList
 {
-    public static string HistoryHelp(string who) => $"Titles you watched and games you played, with when that was and how far you got, are sent to {(who.Length > 0 ? who : "the one who answers")} when a question needs them. Nothing else of your history is sent, and you can turn it off at any time.";
+    public static string HistoryHelp(string who) => $"Titles you watched in Plex, Netflix, Crunchyroll and other apps, and games you played, with when that was, the last episode and how far you got, are sent to {(who.Length > 0 ? who : "the one who answers")} when a question needs them. Nothing else of your history is sent, and you can turn it off at any time.";
     public static string ScreenHelp(string who) => $"The name of the app you are in is sent to {(who.Length > 0 ? who : "the one who answers")} with each question, and when a question is about what is on, its title, episode, description, cast, how far it is, and what was said until then if the subtitles can be read. After that, its title and place go along with the questions that follow. When you ask for a scene, or to check the quality, the lines of all its subtitles, its chapters or the details of the player are sent too. No picture or sound of it is ever sent.";
-    public static string SoundHelp(Service s) => $"The recording of your voice leaves this PC and goes to {s.Said} in place of the text, which understands names and accents better and may take a little longer. It is only what you say while you hold the microphone button, and only when the assistant answers: commands and searches stay on this PC. VibeCast doesn't keep it.{(s.Id == "gemini" ? " With a free key, Google may use it to improve its products." : "")}";
+    public static string SoundHelp(Service s) => $"The recording of your voice leaves this PC and goes to {s.Said} in place of the text, which understands names and accents better and may take a little longer. It is only what you say while you hold the microphone button, and only when the assistant answers: commands stay on this PC. VibeCast doesn't keep it.{(s.Id == "gemini" ? " With a free key, Google may use it to improve its products." : "")}";
 
     public static IEnumerable<Option> Of(AssistantPlugin a)
     {
@@ -95,9 +95,10 @@ internal static class SettingsList
         }
         if (a.Service?.Id is "chatgpt" or "chatgpt-plan")
             yield return new(how, MenuIcons.Clock, "Fast mode", () => $"ChatGPT works on your answers before others. It uses {(a.UsesPlan ? "more of your plan" : "more credit")} for each question. Models without it answer as usual.") { On = () => s.Fast, Do = () => Set(() => s.Fast = !s.Fast, true) };
-        yield return new(how, MenuIcons.Microphone, "When it answers", () => "Titles, apps and commands such as “pause” are always done by VibeCast itself, at once. With “Wishes and questions” the assistant answers whatever is more than that, such as “something funny for tonight”.")
+        string[] ways = ["Everything I ask", "Wishes and questions", "When called by name"];
+        yield return new(how, MenuIcons.Microphone, "When it answers", () => "“Everything I ask” sends all you say to the assistant, also when it is only a title. With “Wishes and questions” a title such as “Inception” is a plain search. Commands such as “pause” and “open Netflix” always work at once, and in a text box your words are typed.")
         {
-            Value = () => s.ByName ? "When called by name" : "Wishes and questions", Choices = () => ["Wishes and questions", "When called by name"], At = () => s.ByName ? 1 : 0, Pick = i => Set(() => s.ByName = i == 1),
+            Value = () => ways[s.ByName ? 2 : s.NamesSearch ? 1 : 0], Choices = () => [.. ways], At = () => s.ByName ? 2 : s.NamesSearch ? 1 : 0, Pick = i => Set(() => (s.ByName, s.NamesSearch) = (i == 2, i == 1)),
         };
         if (a.Service is { } hearer)
             yield return hearer.Deaf(s.Model(hearer)) is { } why ? new(how, MenuIcons.Microphone, "Send my voice as a recording", () => why) { Value = () => "Not available", Do = () => { } }

@@ -39,6 +39,15 @@ internal static partial class Wording
         return isTitle?.Invoke(Bare(plain)) != true;
     }
 
+    /// <summary>
+    /// What to look up when somebody said only a name, such as "Inception" or "cats on YouTube", with the app when one was named. Null when it is more than that.
+    /// </summary>
+    public static (string Words, string? App)? Name(string heard, Func<string, bool>? isTitle = null)
+    {
+        var words = Plain(heard).Words;
+        return !IsWish(words, isTitle) && VibeCast.Core.SpokenRequest.Read(words) is { Kind: VibeCast.Core.SpokenKind.Search, Words: { Length: > 1 } name } asked ? (name, asked.App) : null;
+    }
+
     [GeneratedRegex(@"^(?:(?:yes|yeah|yep|sure|ok|okay)(?:\s+(?:please|do it|go ahead|start(?: (?:it|them|all))?|all of them))?|please do|do it|go ahead|start (?:it|them|them all|all|all of them)|(?:upgrade|download|get) (?:them|them all|all of them|it))(?:\s+please)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Agrees();
     /// <summary>A yes and nothing more. "Yes but not the last one" is something else.</summary>

@@ -100,19 +100,23 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private bool Takes(string heard)
     {
-        if (!_settings.Ready) return false;
-        if (_page is not null) return true;
-        return _settings.ByName ? Wording.Plain(heard).Called : Wording.IsWish(heard, t => _titles?.Contains(t) == true);
+        // The log says why it is left to the search, and never what was said.
+        bool Leaves(string why) { _host.Log($"left to the search: {why}"); return false; }
+        if (!_settings.Ready) return Leaves(Service is null ? "nobody was chosen to answer" : "it is not signed in, or has no key");
+        if (_page is not null || Wording.Plain(heard).Called) return true;
+        if (_settings.ByName) return Leaves("it answers only when called by name");
+        return !_settings.NamesSearch || Wording.IsWish(heard, IsTitle) || Leaves("only a name, which is a search in the settings");
     }
+    private bool IsTitle(string bare) => _titles?.Contains(bare) == true;
 
     private void Heard(string words, byte[]? sound, Action? resume)
     {
         var before = _resume;
         _resume = resume ?? before;
-        Ask(Wording.Plain(words).Words, sound: sound);
+        Ask(Wording.Plain(words).Words, sound: sound, spoken: true);
     }
 
-    internal async void Ask(string words, string note = "", byte[]? sound = null)
+    internal async void Ask(string words, string note = "", byte[]? sound = null, bool spoken = false)
     {
         Hush();
         _landing?.Cancel();
@@ -126,12 +130,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         if (_talk is not null && _page is null && rested > Remembers) Forget();
         if (_talk is { } old && old.Size > (rested > Fresher ? Long : TooLong)) { old.Close(); _talk = null; }
         var recalls = _talk is null ? _past.TakeLast(6).ToList() : [];
+        var begins = _page is null;
         if (_page is null)
         {
             var page = _page = new TalkScreen(this, _host, _host.Playing);
             _host.ShowOver(page, () => Closed(page));
         }
         (_asked, _sound) = (words, sound);
+        // Only a name, at the beginning: that is looked up at once, so that it takes no longer than a search.
+        _name = begins && spoken ? Wording.Name(words, IsTitle) : null;
+        var looks = _name is { } name ? LookUp(name.Words, name.App) : null;
         _sentences = new();
         _page.Ask(words);
         _last = DateTime.UtcNow;
@@ -150,19 +158,56 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             }
             talk = _talk;
         }
-        catch (Trouble e) { if (_page == page0 && _asked == words) page0.Ended(e); return; }
+        catch (Trouble e) { if (_page == page0 && _asked == words) Failed(page0, e); return; }
         // The app is named only when they let it see the screen, and what plays only after they have asked about it.
         var on = _settings.Screen ? await _host.Guide.Now() : null;
         if (_talk != talk || _page is null || _asked != words) return;
+        if (looks is not null && await looks is { Count: > 0 } known && _talk == talk && _page == page0 && _asked == words)
+            note += $"\n(They said only this. VibeCast has looked it up as a title, and they see these cards already: {_tools!.Known(known)} If one of them is what they mean, say so in one short sentence and call nothing. Call open only when their words ask for it to start. If they mean something else, answer that as usual.)";
+        if (_talk != talk || _page != page0 || _asked != words) return;
         var around = Briefing.Around(DateTime.Now, on, talk.Looked, _did, recalls);
         _did.Clear();
         _answer.Clear();
         await talk.Ask(words, around + note, sound);
     }
 
+    private Toolbox? _tools;
+    private (string Words, string? App)? _name;
+
+    /// <summary>What is called so. Nothing when that takes long, for the one who answers can look it up too.</summary>
+    private async Task<IReadOnlyList<Pick>> LookUp(string words, string? app)
+    {
+        var (page, from) = (_page, Environment.TickCount64);
+        try
+        {
+            var found = await _host.Guide.Find(words, app == "youtube" ? PickKind.Video : null, 8).WaitAsync(TimeSpan.FromSeconds(2.5));
+            _host.Log($"looked up a name: {found.Count} found after {Environment.TickCount64 - from} ms");
+            if (found.Count > 0 && _page == page) page?.Found(new("Found", [.. found.Select(p => (p, ""))]));
+            return found;
+        }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or TimeoutException or System.IO.IOException) { _host.Log($"looked up a name: {e.GetType().Name} after {Environment.TickCount64 - from} ms"); return []; }
+    }
+
+    /// <summary>It can't answer. Then a name is searched for, unless its matches are there already or that would end a film.</summary>
+    private void Failed(TalkScreen page, Trouble e)
+    {
+        _host.Log($"no answer: {(e.Settings ? "something in the settings" : "the service")}{(page.HasFound ? ", what was looked up stays" : "")}");
+        page.Ended(e);
+        if (_name is null || page.HasFound || _host.Playing) return;
+        _host.Tell("Assistant", e.Message, MenuIcons.About);
+        SearchInstead();
+    }
+    internal bool CanSearch => !_host.Playing;
+    internal async void SearchInstead()
+    {
+        var asked = VibeCast.Core.SpokenRequest.Read(_asked);
+        _host.ShowOver(null);
+        if (await _host.Guide.Search(asked.Words.Length > 0 ? asked.Words : _asked, asked.App) is { } wrong) _host.Tell("Assistant", wrong, MenuIcons.About);
+    }
+
     private Talk Begin(IMind mind)
     {
-        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Log = _host.Log };
+        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Log = _host.Log };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
@@ -179,6 +224,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             if (e is null) _host.Log($"answered in {talk.Turns} turns, the first of it after {talk.Waited} ms, by {_with}: {talk.Steps}");
             if (!Now()) return;
             if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
+            if (e is not null) { Failed(_page!, e); return; }
             _page!.Ended(e);
             if (e is null && _leaves) LeaveSoon();
         };

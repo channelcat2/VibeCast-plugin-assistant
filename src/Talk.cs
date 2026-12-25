@@ -116,7 +116,10 @@ internal sealed class Talk
         var works = Task.Run(async () =>
         {
             Exception? wrong = null;
-            try { await foreach (var bit in _mind.Answer(ct)) bits.Writer.TryWrite(bit); }
+            using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            quiet.CancelAfter(Silence);
+            try { await foreach (var bit in _mind.Answer(quiet.Token)) { quiet.CancelAfter(Silence); bits.Writer.TryWrite(bit); } }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { wrong = new Trouble("There was no answer for a while. Try again."); }
             catch (Exception e) { wrong = e; }
             bits.Writer.Complete(wrong); // Thrown where the answer is read.
         }, CancellationToken.None);
@@ -125,6 +128,8 @@ internal sealed class Talk
         finally { await works; }
     }
 
+    /// <summary>So long nothing at all may come. A hard question can take most of a minute.</summary>
+    internal TimeSpan Silence { get; init; } = TimeSpan.FromSeconds(75);
     /// <summary>What takes too long is left out, and the one who answers goes on without it.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(20);
     private async Task<Result> Soon(Task<Result> done, Wants w, CancellationToken ct)

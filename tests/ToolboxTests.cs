@@ -53,6 +53,17 @@ public class ToolboxTests
     }
 
     [Fact]
+    public async Task ItAsksOnlyForThePartOfTheHistoryItNeeds()
+    {
+        _sight = new(true, false);
+        var box = Box();
+        await box.Run(Want("recently_watched", """{"app":"Netflix","kind":"series","since_days":14,"until_days":0,"most":5}"""), default);
+        await box.Run(Want("recently_watched", """{"words":" dark ","since_days":-3}"""), default);
+        Assert.Equal(["seen  Netflix Series 14 0 5", "seen dark     20"], _guide.Asked);
+        Assert.StartsWith("Nothing like that", (await box.Run(Want("recently_watched", """{"app":"Hulu"}"""), default)).Text);
+    }
+
+    [Fact]
     public async Task WhatIsOnTheScreenIsSentOnlyWhenAllowed()
     {
         var (box, refused) = (Box(), new List<string>());
