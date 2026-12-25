@@ -10,6 +10,7 @@ internal sealed class FakeGuide : IGuide
 {
     public static Pick Film(int n) => new($"film:{n}", PickKind.Film, $"Film {n}") { Year = 2000 + n, SeenDays = 3, Progress = 0.4 };
     public List<string> Asked { get; } = [];
+    public bool Idle { get; set; }
     public Exception? Fails { get; set; }
     public TaskCompletionSource<IReadOnlyList<Pick>>? Hangs { get; set; }
     public Task<IReadOnlyList<Pick>> Find(string words, PickKind? kind, int most, CancellationToken ct = default)
@@ -22,7 +23,7 @@ internal sealed class FakeGuide : IGuide
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
     public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
     public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
-    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", true, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
+    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", !Idle, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
     public ScreenStory Tale { get; set; } = ScreenStory.None;
     public Task<ScreenStory> Story(CancellationToken ct = default) => Task.FromResult(Tale);
     public PlayerInfo? Plays { get; set; } = new() { Moves = true, Choices = [new("Quality", "Auto (480p)", ["Auto", "2160p", "480p"])], Facts = [("Picture", "854 × 480")], Chapters = [(TimeSpan.FromMinutes(40), "The storm")] };

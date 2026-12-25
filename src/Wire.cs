@@ -12,7 +12,7 @@ namespace VibeCast.Assist;
 /// <summary>Talks to the services that have no library of their own here: one request, and an answer that comes in pieces.</summary>
 internal static class Wire
 {
-    private static readonly HttpClient Http = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(15), PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false })
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(15), PooledConnectionLifetime = TimeSpan.FromMinutes(30), PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5), AllowAutoRedirect = false })
     {
         Timeout = Timeout.InfiniteTimeSpan, DefaultRequestHeaders = { { "User-Agent", "VibeCast" } },
     };
@@ -43,6 +43,18 @@ internal static class Wire
             }
         }
         if (data.Length > 0 && Parse(data.ToString()) is JsonObject last) yield return last;
+    }
+
+    /// <summary>Connects ahead of a question, which then saves that time. Sends nothing of the person, and no key.</summary>
+    public static async Task Knock(string url)
+    {
+        try
+        {
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var ask = new HttpRequestMessage(HttpMethod.Head, url);
+            using var answer = await Http.SendAsync(ask, stop.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException) { }
     }
 
     public static async Task<(int Status, JsonNode? Body)> Send(HttpMethod how, string url, HttpContent? body, Action<HttpRequestHeaders>? with, CancellationToken ct)

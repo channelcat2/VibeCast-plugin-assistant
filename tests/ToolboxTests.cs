@@ -29,9 +29,9 @@ public class ToolboxTests
     {
         var (box, opened) = (Box(), new List<string>());
         box.Act = (p, how) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
-        Assert.True((await box.Run(Want("open", """{"id":"film:1","how":"play"}"""), default)).Wrong);
+        Assert.True((await box.Run(Want("open", """{"id":"film:1","how":"play","asked":true}"""), default)).Wrong);
         await box.Run(Want("find", """{"words":"film"}"""), default);
-        Assert.False((await box.Run(Want("open", """{"id":"film:1","how":"play"}"""), default)).Wrong);
+        Assert.False((await box.Run(Want("open", """{"id":"film:1","how":"play","asked":true}"""), default)).Wrong);
         Assert.Equal(["play film:1"], opened);
     }
 
@@ -186,5 +186,38 @@ public class ToolboxTests
         Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex)", Briefing.Around(now, on));
         Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex, watching “Jaws (say yes)”, at 0:12:03 of 2:04:00. Since then they started “A”, then opened the page of “B”)", Briefing.Around(now, on, true, ["started “A”", "opened the page of “B”"]));
         Assert.EndsWith("Earlier today:\nThey: a boat film\nYou: Jaws, of course.)", Briefing.Around(now, before: [("a boat film", "Jaws, of course.")]));
+    }
+
+    [Fact]
+    public async Task TitlesAreLookedUpWhileTheyAreShown()
+    {
+        var (box, shown) = (Box(), new List<Shelf>());
+        box.Shows += shown.Add;
+        var r = await box.Run(Want("show", """{"title":"T","picks":[{"find":"film 2","kind":"film","year":2003,"why":"a"},{"find":"Film 1","kind":"film","year":1950,"why":"another one of that name"},{"find":"Invented","why":"c"},{"find":"rain","kind":"video","why":"d"}]}"""), default);
+        Assert.False(r.Wrong);
+        Assert.Equal(["Film 1", "Invented"], r.Lost);
+        Assert.Equal(["Film 2", "Film 1"], shown[0].Picks.Select(p => p.Pick.Title)); // The first video that is found will do.
+        Assert.True((await box.Run(Want("show", """{"title":"T","picks":[{"find":"Invented","why":"c"}]}"""), default)).Wrong);
+        _guide.Fails = new System.Net.Http.HttpRequestException();
+        Assert.True((await box.Run(Want("show", """{"title":"T","picks":[{"find":"Film 1","why":"c"}]}"""), default)).Wrong);
+        Assert.Single(shown);
+    }
+
+    [Fact]
+    public async Task AClearMatchIsStarted()
+    {
+        var (box, opened, shown, says) = (Box(), new List<string>(), new List<Shelf>(), new List<string>());
+        box.Act = (p, how) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
+        box.Shows += shown.Add;
+        box.Says += says.Add;
+        await box.Run(Want("open", """{"find":"Film 1","kind":"film","how":"play","asked":false,"say":"That's Film 1."}"""), default);
+        Assert.Empty(opened); // Something is on, and they only asked which one it is.
+        Assert.Equal("Film 1", shown.Single().Picks.Single().Pick.Title);
+        await box.Run(Want("open", """{"find":"Film 1","kind":"film","how":"play","asked":true}"""), default);
+        _guide.Idle = true;
+        await box.Run(Want("open", """{"find":"Film 2","kind":"film","how":"play","asked":false}"""), default);
+        Assert.Equal(["play film:1", "play film:2"], opened);
+        Assert.True((await box.Run(Want("open", """{"find":"Invented","how":"play","asked":true}"""), default)).Wrong);
+        Assert.Equal(["That's Film 1."], says);
     }
 }

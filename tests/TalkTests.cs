@@ -86,4 +86,25 @@ public class TalkTests
         Assert.Equal(("Try this.", 2), (said, shown));
         Assert.Contains("say of the first one", Briefing.Along);
     }
+
+    [Fact]
+    public async Task OneTurnIsEnoughForTitlesItKnows()
+    {
+        var mind = new FakeMind([new Said("Try Film 1."), Want("show", """{"title":"T","picks":[{"find":"Film 1","kind":"film","why":"w"},{"find":"Invented","why":"w"}]}""")], [new Said("never asked for")]);
+        var talk = With(mind);
+        await talk.Ask("words", "");
+        Assert.Equal(1, talk.Turns);
+        Assert.True(talk.Waited > 0);
+    }
+
+    [Fact]
+    public async Task WhatItPraisedAndIsNotThereIsPutRight()
+    {
+        var mind = new FakeMind([new Said("Try Invented!"), Want("show", """{"title":"T","picks":[{"find":"Film 1","kind":"film","why":"w"},{"find":"Invented","why":"w"}]}""")], [new Said(" That one isn't here.")]);
+        var talk = With(mind);
+        var said = "";
+        talk.Says += t => said += t;
+        await talk.Ask("words", "");
+        Assert.Equal("Try Invented! That one isn't here.", said);
+    }
 }

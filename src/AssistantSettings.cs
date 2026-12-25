@@ -70,6 +70,8 @@ internal sealed class AssistantSettings
     /// <summary>Only when it is called by its name.</summary>
     public bool ByName { get; set; }
     public bool Internet { get; set; } = true;
+    /// <summary>ChatGPT answers sooner, for more of the plan or the credit.</summary>
+    public bool Fast { get; set; }
     /// <summary>What was watched and played may be sent. Off until the person turns it on.</summary>
     public bool History { get; set; }
     /// <summary>What is on the screen may be sent. Off until the person turns it on.</summary>

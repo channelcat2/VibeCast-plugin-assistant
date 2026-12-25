@@ -135,4 +135,17 @@ public class MindTests
         mind.Back();
         Assert.Single(mind.Items);
     }
+
+    [Fact]
+    public async Task WithoutAFastModeItIsAskedAgainWithoutIt()
+    {
+        string[] turn = ["""{"type":"response.output_text.delta","delta":"Yes"}""", """{"type":"response.completed","response":{"status":"completed","output":[]}}"""];
+        using var server = new Server((400, "application/json", """{"error":{"message":"Unsupported value","param":"service_tier","code":"subscription_sharing_unsupported_capability"}}"""), Server.Stream(turn), Server.Stream(turn));
+        var mind = new Responses(new("ChatGPT", server.Address, _ => Task.FromResult("k")) { Fast = true }, "some-model", Brief());
+        mind.Hear("hello");
+        Assert.Equal("Yes", Said(await All(mind)));
+        mind.Hear("again");
+        Assert.Equal("Yes", Said(await All(mind)));
+        Assert.Equal(["fast", null, null], server.Asked.Select(a => a.Body.Text("service_tier")));
+    }
 }

@@ -16,10 +16,16 @@ internal sealed class Talk
     {
         (_mind, _tools) = (mind, tools);
         if (mind is IRunsTools own) own.Tools = OnPage;
-        tools.Says += t => { if (_said) return; _said = true; Says?.Invoke(t); };
+        tools.Says += t => { if (_said) return; _said = true; _words.Append(t); First(); Says?.Invoke(t); };
     }
 
     public bool Busy => _stop is not null;
+    private long _began;
+    /// <summary>Milliseconds until the first words or cards of the last answer.</summary>
+    public long Waited { get; private set; }
+    private void First() { if (Waited == 0) Waited = Math.Max(1, Environment.TickCount64 - _began); }
+    /// <summary>How often it was asked for the last answer.</summary>
+    public int Turns { get; private set; }
     /// <summary>How many letters it has been told so far. All of them go along with every question.</summary>
     public int Size { get; private set; }
     public bool Looked => _tools.Looked;
@@ -37,6 +43,7 @@ internal sealed class Talk
     {
         Stop();
         var stop = _stop = new CancellationTokenSource();
+        (_began, Waited) = (Environment.TickCount64, 0);
         Trouble? trouble = null;
         // One that was stopped has to be out of the conversation before the next one begins.
         while (_running is { } before) await before;
@@ -59,15 +66,17 @@ internal sealed class Talk
     private async Task Answer(CancellationToken ct)
     {
         _said = false;
+        _words.Clear();
         for (var round = 0; round < Rounds; round++)
         {
             var (wants, said) = (new List<Wants>(), false);
+            Turns = round + 1;
             await foreach (var bit in Aside(ct))
             {
                 ct.ThrowIfCancellationRequested();
                 switch (bit)
                 {
-                    case Said s: said |= !string.IsNullOrWhiteSpace(s.Text); _said |= said; Says?.Invoke(s.Text); break;
+                    case Said s: said |= !string.IsNullOrWhiteSpace(s.Text); _said |= said; _words.Append(s.Text); First(); Says?.Invoke(s.Text); break;
                     case Browses b: Doing?.Invoke(b.Words.Length > 0 ? $"Searching the internet for “{b.Words}”" : "Searching the internet"); break;
                     case Notes n: Doing?.Invoke(n.Text); break;
                     case Wants w: wants.Add(w); break;
@@ -80,13 +89,16 @@ internal sealed class Talk
             _mind.Hear(results);
             Size += results.Sum(r => r.Text.Length);
             // When all is said and shown there is nothing left to answer. It hears that along with the next question.
-            if (_said && wants.All(w => w.Name is Toolbox.Show or Toolbox.Open or Toolbox.Go) && results.All(r => !r.Wrong)) { _said = false; return; }
+            // Unless it praised something that isn't there: then it has to say so.
+            var told = Wording.Bare(_words.ToString());
+            if ((_said || wants.Any(w => w.Name is Toolbox.Open or Toolbox.Go)) && wants.All(w => w.Name is Toolbox.Show or Toolbox.Open or Toolbox.Go) && results.All(r => !r.Wrong && !r.Lost.Any(l => told.Contains(Wording.Bare(l), StringComparison.Ordinal)))) { _said = false; return; }
             Doing?.Invoke(null);
         }
         _said = false;
         throw new Trouble("This took too many steps. Try to ask for something simpler.");
     }
     private bool _said;
+    private readonly System.Text.StringBuilder _words = new();
 
     /// <summary>The answer, worked on away from the page: putting a question together and the first use of a library take long enough to see.</summary>
     private async IAsyncEnumerable<Bit> Aside([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

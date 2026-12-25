@@ -81,6 +81,8 @@ internal static class SettingsList
                     Pick = i => Set(() => s.Models[service.Id] = models[i].Id, true),
                 };
         }
+        if (a.Service?.Id is "chatgpt" or "chatgpt-plan")
+            yield return new(how, MenuIcons.Clock, "Fast mode", () => $"ChatGPT works on your answers before others. It uses {(a.UsesPlan ? "more of your plan" : "more credit")} for each question. Models without it answer as usual.") { On = () => s.Fast, Do = () => Set(() => s.Fast = !s.Fast, true) };
         yield return new(how, MenuIcons.Microphone, "When it answers", () => "Titles, apps and commands such as “pause” are always done by VibeCast itself, at once. With “Wishes and questions” the assistant answers whatever is more than that, such as “something funny for tonight”.")
         {
             Value = () => s.ByName ? "When called by name" : "Wishes and questions", Choices = () => ["Wishes and questions", "When called by name"], At = () => s.ByName ? 1 : 0, Pick = i => Set(() => s.ByName = i == 1),

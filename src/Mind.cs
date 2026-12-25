@@ -15,10 +15,14 @@ public sealed record Wants(string Id, string Name, JsonObject Input) : Bit;
 public sealed record Notes(string Text) : Bit;
 
 /// <summary>What came of something it wanted.</summary>
-public sealed record Result(string Id, string Name, string Text, bool Wrong = false);
+public sealed record Result(string Id, string Name, string Text, bool Wrong = false)
+{
+    /// <summary>Titles that it named and that are nowhere to be found.</summary>
+    public IReadOnlyList<string> Lost { get; init; } = [];
+}
 
 /// <summary>Something that goes wrong in a way the person can do something about, in words for the screen.</summary>
-public sealed class Trouble(string say, bool settings = false) : Exception(say)
+public class Trouble(string say, bool settings = false) : Exception(say)
 {
     /// <summary>It is put right in the settings.</summary>
     public bool Settings { get; } = settings;

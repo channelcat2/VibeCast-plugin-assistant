@@ -11,6 +11,7 @@ internal sealed record ResponsesPlace(string Who, string Address, Func<Cancellat
     public bool Plan { get; init; }
     /// <summary>How much it thinks. Null for what the model does by itself.</summary>
     public string? Effort { get; init; }
+    public bool Fast { get; init; }
 }
 
 /// <summary>ChatGPT and Grok. The service keeps nothing of the conversation.</summary>
@@ -37,9 +38,11 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
     {
         var body = new JsonObject { ["model"] = model, ["instructions"] = brief.Text, ["input"] = Copy(), ["tools"] = Tools(), ["store"] = false, ["stream"] = true };
         if (place.Effort is { } effort) body["reasoning"] = new JsonObject { ["effort"] = effort };
+        if (place.Fast && !_slow) body["service_tier"] = "fast";
         var key = await place.Key(ct);
+        IAsyncEnumerable<JsonObject> Ask() => Wire.Stream($"{place.Address}/responses", body, h => h.Authorization = new("Bearer", key), Wrong, ct);
         var (done, wants, items) = (false, new List<Wants>(), new List<JsonObject>());
-        await foreach (var e in Wire.Stream($"{place.Address}/responses", body, h => h.Authorization = new("Bearer", key), Wrong, ct))
+        await foreach (var e in Quickly(body, Ask, ct))
             switch (e.Text("type"))
             {
                 case "response.output_text.delta" when e.Text("delta") is { } text: yield return new Said(text); break;
@@ -62,8 +65,30 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
         foreach (var w in wants) yield return w;
     }
 
+    /// <summary>Not every model and plan has the fast mode. Then it is asked again without, and so from then on.</summary>
+    private async IAsyncEnumerable<JsonObject> Quickly(JsonObject body, Func<IAsyncEnumerable<JsonObject>> ask, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (body.ContainsKey("service_tier"))
+        {
+            await using var first = ask().GetAsyncEnumerator(ct);
+            var any = false;
+            try { any = await first.MoveNextAsync(); }
+            catch (TierRefused) { _slow = true; }
+            if (!_slow)
+            {
+                if (any) do yield return first.Current; while (await first.MoveNextAsync());
+                yield break;
+            }
+            body.Remove("service_tier");
+        }
+        await foreach (var e in ask()) yield return e;
+    }
+    private bool _slow;
+    private sealed class TierRefused() : Trouble("ChatGPT has no fast mode for this model.");
+
     private Trouble Wrong(int status, JsonNode? body)
     {
+        if (status == 400 && place.Fast && !_slow && (body?["error"].Text("param") == "service_tier" || body?["error"].Text("message")?.Contains("service_tier", StringComparison.Ordinal) == true)) return new TierRefused();
         var error = body?["error"] as JsonObject ?? body as JsonObject;
         var (code, said) = (error.Text("code"), error.Text("message") ?? body.Text("detail") ?? body.Text("error"));
         return code switch

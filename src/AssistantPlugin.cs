@@ -28,6 +28,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private readonly List<(string Asked, string Said)> _past = []; // Only in memory, and only of this conversation.
     private readonly List<string> _did = [];
     private readonly System.Text.StringBuilder _answer = new();
+    private (Pick Pick, string How)? _opens; // What starts then instead.
     private TimeSpan? _goes; // Where it plays from once the page closes.
     private bool _leaves; // The page closes by itself once the answer was read or heard.
     private System.Windows.Threading.DispatcherTimer? _leaving;
@@ -53,7 +54,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
@@ -82,6 +83,19 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal void Forget() { _talk?.Close(); _talk = null; _past.Clear(); _did.Clear(); Hush(); }
 
     // ---- What is said ----
+
+    /// <summary>Asked for while somebody begins to speak: gets the connection and the sign-in ready, so that the answer comes sooner. Always true.</summary>
+    private bool Prepared()
+    {
+        if (!_settings.Ready || AssistantSettings.Standin is not null || Environment.TickCount64 - _knocked < 60_000) return true;
+        _knocked = Environment.TickCount64;
+        var address = Service?.Id switch { "chatgpt" or "chatgpt-plan" => ChatGptPlan.Api, "gemini" => Gemini.Address, "grok" => "https://api.grok.com/v1", _ => null };
+        if (address is not null) _ = Task.Run(() => Wire.Knock(address));
+        if (UsesPlan) _ = Ahead();
+        return true;
+        async Task Ahead() { try { await _plan.Key(CancellationToken.None); if (PlanModels.Length == 0) await LoadPlanModels(); } catch (Trouble) { } }
+    }
+    private long _knocked = -60_000;
 
     private bool Takes(string heard)
     {
@@ -143,7 +157,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private Talk Begin(IMind mind)
     {
-        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Do, Move = Go };
+        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
@@ -157,6 +171,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         {
             _last = DateTime.UtcNow;
             if (_talk == talk && e is null && _answer.Length > 0) { _past.Add((_asked, _answer.ToString())); if (_past.Count > 12) _past.RemoveAt(0); }
+            if (e is null) _host.Log($"answered in {talk.Turns} turns, the first of it after {talk.Waited} ms");
             if (!Now()) return;
             if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
             _page!.Ended(e);
@@ -190,8 +205,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         {
             "claude" => new Claude(key, model, brief, other),
             "gemini" => new Gemini(key, model, brief, other ?? Gemini.Address),
-            "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = "low" }, model, brief),
-            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low" }, model, brief),
+            "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = "low", Fast = _settings.Fast }, model, brief),
+            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low", Fast = _settings.Fast }, model, brief),
             _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
         };
     }
@@ -259,7 +274,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     /// <summary>A button was pressed, so the page stays until they close it.</summary>
     internal void Used() { _last = DateTime.UtcNow; Stay(); }
-    private void Stay() { _leaving?.Stop(); _leaving = null; }
+    private void Stay() { _leaving?.Stop(); (_leaving, _opens) = (null, null); }
+
+    /// <summary>Starts what the assistant chose for them, after a moment in which they see what it is. Back stops that, and OK starts it at once.</summary>
+    private Task<string?> Start(Pick p, string how)
+    {
+        if (how == "queue" || _page is null || _answer.Length == 0) return Do(p, how);
+        _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]));
+        (_opens, _leaves) = ((p, how), true);
+        return Task.FromResult<string?>(null);
+    }
 
     /// <summary>Goes there at once, so that the picture is there behind the answer. It plays on when the page closes.</summary>
     private async Task<string?> Go(TimeSpan at)
@@ -273,16 +297,18 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     /// <summary>Lets them read or hear the answer first, and then see what they asked for.</summary>
     private void LeaveSoon()
     {
+        var opens = _opens;
         Stay();
+        _opens = opens;
         var (page, from) = (_page, Environment.TickCount64);
-        var least = Math.Clamp(1500 + _answer.Length * (_settings.Aloud ? 20 : 45), 1800, 9000);
+        var least = opens is null ? Math.Clamp(1500 + _answer.Length * (_settings.Aloud ? 20 : 45), 1800, 9000) : Math.Clamp(1000 + _answer.Length * (_settings.Aloud ? 15 : 30), 1500, 4000);
         var leaving = _leaving = new() { Interval = TimeSpan.FromMilliseconds(150) };
         leaving.Tick += (_, _) =>
         {
             if (_page != page) { leaving.Stop(); return; }
             if (Environment.TickCount64 - from < least || _speaker?.Busy == true) return;
             Stay();
-            _host.ShowOver(null);
+            if (opens is { } o) _ = Do(o.Pick, o.How); else _host.ShowOver(null);
         };
         leaving.Start();
     }
@@ -355,6 +381,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         Stay();
         var (resume, goes) = (_resume, _goes);
         (_resume, _goes, _leaves) = (null, null, false);
+        _opens = null;
         if (goes is { } at) _ = PlayFrom(at, resume); else resume?.Invoke();
     }
 
