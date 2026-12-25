@@ -57,7 +57,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         };
         static JsonObject A(string type, string about) => new() { ["type"] = type, ["description"] = about };
         static JsonObject One(string about, IEnumerable<string> of) => new() { ["type"] = "string", ["description"] = about, ["enum"] = new JsonArray([.. of.Select(o => (JsonNode)o)]) };
-        static JsonObject Words() => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "To begin at a part of it: 3 to 8 words or short phrases that are most likely said there or name its chapter, in the language of the video. Rare ones are best." };
+        static JsonObject Words() => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "To begin at a part of it: 3 to 8 words or short phrases that are most likely said there or name its chapter, in the language of the video. Single rare words, names and things are best, for a sentence is seldom remembered exactly." };
         return
         [
             new(Find, "Looks for something by name in everything VibeCast has: the person's own Plex library, the streaming services, YouTube and their games. "
@@ -111,7 +111,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 Shape(["how", "asked"], ("id", A("string", "An id from a tool.")), ("find", A("string", "Instead of id: the exact title of a film, series or game, or words for a video.")), ("kind", One("With find.", ["film", "series", "video", "game"])), ("year", A("integer", "With find, for a film or series.")),
                     ("season", A("integer", "With episode: this episode of the series, which works for their own library.")), ("episode", A("integer", "With season.")),
                     ("scene", Words()), ("at", A("string", "The time of that part as h:mm:ss, when you know it, such as from the internet. Give scene as well, for it corrects a time that is a little off.")),
-                    ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
+                    ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already, and when they told you to play it, for it starts sooner without.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
         ];
     }
 
@@ -119,7 +119,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public static string Doing(Wants w) => w.Name switch
     {
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
-        Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it",
+        Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => Begins(w.Input) is null ? "Opening it" : "Finding that part",
         Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", _ => "Working on it",
     };
 
@@ -185,6 +185,11 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>The part of it that they want. Null for all of it.</summary>
     /// <summary>The name of a tool for the log. Whatever else it made up is not written down.</summary>
     public static string Known(string name) => name.Length < 30 && All([], false).Any(t => t.Name == name) ? name : "something unknown";
+
+    /// <summary>Of these all that is said was given already.</summary>
+    private readonly HashSet<string> _readAhead = [];
+    /// <summary>For the log. Never has words of anybody.</summary>
+    public Action<string>? Log { get; init; }
 
     private static Place? Begins(JsonObject o)
     {
@@ -332,11 +337,27 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (Act is null) return No("Not possible now.");
                     var (pick, how, part) = (which1[0], o.Text("how") ?? "page", Begins(o));
                     if (how == "queue" || pick.Kind == PickKind.Game) part = null; else if (part is not null) how = "play";
+                    if (part is not null && pick.Plays && await Landing.Ahead(guide, pick, part, ct) is { } ahead)
+                    {
+                        Log?.Invoke($"a part found ahead: {ahead.Place.How}, {ahead.Script.Lines.Count} lines{(ahead.Script.Whole ? "" : ", not whole")}, {ahead.Script.Chapters.Count} chapters");
+                        // The one who answers can read all of it, when they allow that. Only once for each.
+                        if (ahead.Place.How == Landed.Lost && sight().Screen && _readAhead.Add(pick.Id))
+                        {
+                            Looked = true;
+                            _found[pick.Id] = pick;
+                            return No(new JsonObject
+                            {
+                                ["note"] = $"Nothing was opened yet, for these words don't fit a part of it. Find the part in what is said here, and call open again with id {pick.Id} and at, a few seconds before it begins. If it isn't in there, call open with the id alone, and say in one sentence that you couldn't find it. Don't tell what happens.",
+                                ["chapters"] = ahead.Script.Chapters.Count > 0 ? new JsonArray([.. ahead.Script.Chapters.Take(80).Select(c => (JsonNode)$"{Clock(c.At)} {Short(c.Title, 80)}")]) : null, ["said"] = Scene(ahead.Script.Lines, []),
+                            }.ToJsonString(Plain));
+                        }
+                        part = ahead.Place;
+                    }
                     if (o.Text("say")?.Trim() is { Length: > 0 } before) Says?.Invoke(before);
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
                     if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
                     if (await Act(pick, how, part) is { } wrong) return No(wrong);
-                    return Say(part is null ? "Done." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
+                    return Say(part is null ? "Done." : part is { Sure: true, At: { } from1 } ? $"It starts at {Clock(from1)}." : part.Sure ? "It starts, but that part wasn't found, which they are told." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
                 default: return No("There is no such tool.");
             }
         }

@@ -162,7 +162,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private Talk Begin(IMind mind)
     {
-        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go };
+        var tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Log = _host.Log };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
@@ -407,22 +407,36 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             if (no is not null) _host.Tell("Assistant", no, MenuIcons.About);
             return no;
         }
+        if (how == "play" && p.Plays && place is { Sure: false })
+        {
+            // From a card. It is looked for while they still see that card, and nothing opens before it is found.
+            var (page, opening) = (_page, _opening = new());
+            page?.Doing("Finding that part");
+            if (await Landing.Ahead(_host.Guide, p, place, CancellationToken.None) is { } ahead) place = ahead.Place;
+            if (_opening != opening || _page != page) return null; // They closed it, or chose something else.
+            page?.Doing(null);
+        }
         // Whatever was paused is left for this, so it stays paused.
         (_resume, _goes) = (null, null);
         var (asked, sought) = (_asked, _sought);
         var before = place is null ? null : (await _host.Guide.Now()).Title;
         _host.ShowOver(null);
-        var wrong = how == "play" ? await _host.Guide.Play(p) : await _host.Guide.Open(p);
-        if (wrong is not null) _host.Tell("Assistant", wrong, MenuIcons.About);
-        else if (place is not null) _ = Land(p, place, before, asked, sought);
+        // What can't be read ahead plays unseen until it is at that part.
+        var ready = place is { Sure: false } ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        var wrong = how != "play" ? await _host.Guide.Open(p) : place is null ? await _host.Guide.Play(p) : await _host.Guide.Play(p, place.At, ready?.Task);
+        if (wrong is not null) { ready?.SetResult(); _host.Tell("Assistant", wrong, MenuIcons.About); }
+        else if (ready is not null) _ = Land(p, place!, before, asked, sought, ready);
+        else if (place is not null && Landing.Why(place.How) is { } why) _host.Tell("Assistant", why, MenuIcons.About);
+        else if (place?.At is { } at) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
         return wrong;
     }
 
+    private object? _opening;
     private CancellationTokenSource? _landing;
     private bool _sought; // This question is about finding a part that the words didn't find.
 
     /// <summary>Goes to the part they asked about once it plays, so that they don't have to.</summary>
-    private async Task Land(Pick p, Place place, string? before, string asked, bool sought)
+    private async Task Land(Pick p, Place place, string? before, string asked, bool sought, TaskCompletionSource ready)
     {
         _landing?.Cancel();
         var landing = _landing = new CancellationTokenSource();
@@ -430,7 +444,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         try
         {
             var saw = "nothing to look in";
-            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token, saw: s => saw = s);
+            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token, saw: s => saw = s, stands: () => ready.TrySetResult());
+            ready.TrySetResult();
             if (_landing != landing) return;
             _host.Log($"a part of what was opened: {how}, {saw}");
             if (how == Landed.There) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
@@ -444,6 +459,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { }
+        finally { ready.TrySetResult(); }
     }
 
     private void Closed(TalkScreen page)

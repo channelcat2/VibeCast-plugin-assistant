@@ -3,7 +3,13 @@ namespace VibeCast.Assist;
 /// <summary>A part of something that is not open yet.</summary>
 /// <param name="At">The time, when that is known.</param>
 /// <param name="Words">What is likely said there, or stands in the title of its chapter.</param>
-internal sealed record Place(TimeSpan? At, IReadOnlyList<string> Words);
+internal sealed record Place(TimeSpan? At, IReadOnlyList<string> Words)
+{
+    /// <summary>At was looked up in it, so it can begin right there. Null for At means that it isn't in there.</summary>
+    public bool Sure { get; init; }
+    /// <summary>What they are told when it wasn't found.</summary>
+    public Landed How { get; init; } = Landed.There;
+}
 
 internal enum Landed
 {
@@ -36,6 +42,7 @@ internal static class Landing
         if (words.Count == 0) return null;
         var plain = lines.Select(l => (l.At, Text: Wording.Bare(l.Text))).ToList();
         var hits = new List<(TimeSpan At, int Word, double Weight, bool Chapter)>();
+        var parts = new List<string>();
         for (var w = 0; w < words.Count; w++)
         {
             var said = new List<TimeSpan>();
@@ -48,6 +55,17 @@ internal static class Landing
             foreach (var at in said) hits.Add((at, w, 1 / Math.Sqrt(scenes), false));
             var titled = chapters.Where(c => Wording.Bare(c.Title).Contains(words[w], StringComparison.Ordinal)).ToList();
             foreach (var c in titled) hits.Add((c.At, w, 1.5 / Math.Sqrt(titled.Count), true));
+            // Nobody remembers a sentence exactly. Its words count as well when nobody says all of it, though it takes two that are near each other.
+            if (said.Count > 0 || titled.Count > 0) continue;
+            foreach (var part in place.Words.Where(p => Wording.Bare(p) == words[w]).SelectMany(p => p.Split((char[])[' ', ',', '.', '!', '?', '-', '"'], StringSplitOptions.RemoveEmptyEntries)).Select(Wording.Bare).Where(p => p.Length > 3 && !Usual.Contains(p)).Distinct())
+            {
+                if (parts.Contains(part) || words.Contains(part)) continue;
+                parts.Add(part);
+                var near = plain.Where(l => l.Text.Contains(part, StringComparison.Ordinal)).Select(l => l.At).ToList();
+                var (apart, last) = (0, TimeSpan.MinValue);
+                foreach (var at in near) if (last == TimeSpan.MinValue || at - last > Scene) (apart, last) = (apart + 1, at);
+                foreach (var at in near) hits.Add((at, words.Count + parts.Count, 0.35 / Math.Sqrt(apart), false));
+            }
         }
         if (hits.Count == 0) return null;
         hits.Sort((a, b) => a.At.CompareTo(b.At));
@@ -65,6 +83,23 @@ internal static class Landing
         return start > TimeSpan.Zero ? start : TimeSpan.Zero;
     }
 
+    /// <summary>Words that say nothing about a scene.</summary>
+    private static readonly HashSet<string> Usual = [.. "that this with have your what from they them then there their here when where will would could should been were just like know want come going gonna about into over some very really well cant dont didnt youre were shes theyre thats back only more than never much because being doing think look right good time tell make take".Split(' ')];
+
+    /// <summary>Finds the part before it is open. Null when it can't be read ahead, so that it has to be found once it plays.</summary>
+    public static async Task<(Place Place, AheadScript Script)?> Ahead(IGuide guide, Pick pick, Place place, CancellationToken ct)
+    {
+        AheadScript? script;
+        try { script = await guide.Ahead(pick, ct).WaitAsync(TimeSpan.FromSeconds(12), ct); }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return null; }
+        if (script is null) return null;
+        // With only some of the lines the words can fit a wrong place, but it is still the best there is.
+        var at = place.Words.Count > 0 ? Spot(script.Lines, script.Chapters, place) : null;
+        at ??= place.At;
+        if (script.Length > TimeSpan.Zero && at >= script.Length) at = null;
+        return (place with { At = at, Sure = true, How = at is not null ? Landed.There : script.Lines.Count > 0 || script.Chapters.Count > 0 ? Landed.Lost : Landed.Blind }, script);
+    }
+
     /// <summary>What plays is this. Services and channels write names in their own ways.</summary>
     internal static bool Same(string? shown, Pick pick)
     {
@@ -76,15 +111,17 @@ internal static class Landing
     public static string? Why(Landed how) => how switch
     {
         Landed.Blind => "This has no subtitles or chapters to find that part by, so it plays from where it began.",
-        Landed.Lost => "I couldn't find that part in it.", Landed.Fixed => "This can't be skipped, so it plays as it is.", _ => null,
+        Landed.Lost => "I couldn't find that part in it, so it plays from where it began.", Landed.Fixed => "This can't be skipped, so it plays as it is.", _ => null,
     };
 
     /// <param name="before">What was on when it was opened.</param>
     /// <param name="step">Between two looks. Shorter in tests.</param>
     /// <param name="saw">Told how much there was to look in, for the log.</param>
-    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null, int? looks = null, Action<string>? saw = null)
+    /// <param name="stands">Told when it stands still for long, as during an ad, which nobody should wait for behind a picture.</param>
+    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null, int? looks = null, Action<string>? saw = null, Action? stands = null)
     {
         var wait = step ?? TimeSpan.FromMilliseconds(500);
+        var (began, stood) = (0, 0);
         // What only opens its page waits for the person to press Play there.
         var most = looks ?? (pick.Plays ? 480 : 1200);
         TimeSpan? goal = null, last = null;
@@ -92,11 +129,13 @@ internal static class Landing
         var (tries, still, script, chapters) = (0, 0, false, false);
         for (var i = 0; i < most; i++)
         {
-            if (i > 0) await Task.Delay(wait, ct);
+            // It begins unseen, so every moment counts until it is there.
+            if (i > 0) await Task.Delay(step is null && pick.Plays && began < 60 ? TimeSpan.FromMilliseconds(120) : wait, ct);
             ct.ThrowIfCancellationRequested();
             var now = await guide.Now();
             if (!now.Playing || !(Same(now.Title, pick) || pick.Plays && now.Title is { Length: > 0 } && now.Title != before)) { stays = false; continue; }
             stays = true;
+            began++;
             if (goal is null)
             {
                 // It can't be moved before it has really begun, nor during an ad. Something live has no end, and never can.
@@ -105,7 +144,7 @@ internal static class Landing
                 if (!player.Moves || now.Length <= TimeSpan.Zero) continue;
                 // While an ad is on, the film stands still, and nothing of it is known yet.
                 (last, var goes) = (now.At, last is { } l && now.At > l);
-                if (!goes) continue;
+                if (!goes) { if (++stood == 16) stands?.Invoke(); continue; }
                 if (place.Words.Count > 0)
                 {
                     // Not whole is only what was on the screen, perhaps still of an ad.
@@ -121,6 +160,8 @@ internal static class Landing
                 if (goal is null) return (script || chapters ? Landed.Lost : Landed.Blind, default);
                 if (goal >= now.Length) return (Landed.Lost, default);
             }
+            // It began there already.
+            if (now.At - goal.Value is { TotalSeconds: > -1.5 and < 8 }) return (Landed.There, goal.Value);
             if (await guide.Seek(goal.Value, true) is null) return (Landed.There, goal.Value);
         }
         return (stays ? Landed.Fixed : Landed.Gone, default);

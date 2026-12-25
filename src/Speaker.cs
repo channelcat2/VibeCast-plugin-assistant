@@ -74,30 +74,52 @@ internal sealed class Speaker(NaturalVoice natural, Action<string> log) : IDispo
         {
             var sound = await making;
             if (sound is null || turn != _turn) continue;
-            if (_player is null) { _player = new() { AudioCategory = MediaPlayerAudioCategory.Speech }; _player.CommandManager.IsEnabled = false; _player.IsMuted = Environment.GetEnvironmentVariable("VIBECAST_SCRIPT") is not null; } // A test run is not heard.
-            var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Ended(MediaPlayer p, object o) => over.TrySetResult();
-            void Failed(MediaPlayer p, MediaPlayerFailedEventArgs e) { log($"a sentence could not be played: {e.ErrorMessage}"); over.TrySetResult(); }
-            _over = over;
-            _player.MediaEnded += Ended;
-            _player.MediaFailed += Failed;
-            using var stream = new MemoryStream(Loudness.Wave(sound, Level)).AsRandomAccessStream();
-            using var source = MediaSource.CreateFromStream(stream, "audio/wav");
-            _player.Source = source;
-            _player.Play();
-            if (_since > 0) log($"spoke after {Environment.TickCount64 - _since} ms");
-            _since = 0;
-            Talks?.Invoke(true);
-            await over.Task;
-            _player.MediaEnded -= Ended;
-            _player.MediaFailed -= Failed;
-            _player.Source = null;
+            if (await Heard(sound) || turn != _turn) continue;
+            // The sound output may be another one since the last sentence, as when it switches to surround for a film. A new player finds it.
+            Renew();
+            await Task.Delay(250);
+            if (turn != _turn || await Heard(sound) || turn != _turn) continue;
+            // A film that sends its sound to a receiver untouched has the output for itself. The answer is there to read.
+            log("the voice stays silent for this answer, for the sound output can't be used now");
+            Renew();
+            _next.Clear();
         }
         if (turn != _turn) return;
         _playing = false;
         Talks?.Invoke(false);
     }
-    private TaskCompletionSource? _over;
+    private TaskCompletionSource<bool>? _over;
+    private void Renew() { _player?.Dispose(); _player = null; }
+
+    /// <summary>Plays it to its end. False when that isn't possible.</summary>
+    private async Task<bool> Heard(Sound sound)
+    {
+        if (_player is null) { _player = new() { AudioCategory = MediaPlayerAudioCategory.Speech }; _player.CommandManager.IsEnabled = false; _player.IsMuted = Environment.GetEnvironmentVariable("VIBECAST_SCRIPT") is not null; } // A test run is not heard.
+        var (player, over) = (_player, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        void Ended(MediaPlayer p, object o) => over.TrySetResult(true);
+        void Failed(MediaPlayer p, MediaPlayerFailedEventArgs e) { log($"a sentence could not be played: {e.Error}, 0x{e.ExtendedErrorCode?.HResult ?? 0:X8} {e.ErrorMessage}".TrimEnd()); over.TrySetResult(false); }
+        void Plays(MediaPlaybackSession s, object o)
+        {
+            if (s.PlaybackState != MediaPlaybackState.Playing || Interlocked.Exchange(ref _since, 0) is not (> 0 and var since)) return;
+            log($"spoke after {Environment.TickCount64 - since} ms");
+        }
+        _over = over;
+        player.MediaEnded += Ended;
+        player.MediaFailed += Failed;
+        player.PlaybackSession.PlaybackStateChanged += Plays;
+        using var stream = new MemoryStream(Loudness.Wave(sound, Level)).AsRandomAccessStream();
+        using var source = MediaSource.CreateFromStream(stream, "audio/wav");
+        player.Source = source;
+        player.Play();
+        Talks?.Invoke(true);
+        var heard = await over.Task;
+        if (_player != player) return heard; // Closed meanwhile.
+        player.MediaEnded -= Ended;
+        player.MediaFailed -= Failed;
+        player.PlaybackSession.PlaybackStateChanged -= Plays;
+        player.Source = null;
+        return heard;
+    }
 
     /// <summary>Falls silent at once.</summary>
     public void Hush()
@@ -105,7 +127,7 @@ internal sealed class Speaker(NaturalVoice natural, Action<string> log) : IDispo
         _turn++;
         _next.Clear();
         _player?.Pause();
-        _over?.TrySetResult();
+        _over?.TrySetResult(true);
         if (!_playing) return;
         _playing = false;
         Talks?.Invoke(false);

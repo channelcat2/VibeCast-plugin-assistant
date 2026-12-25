@@ -1146,6 +1146,22 @@
         <member name="P:VibeCast.ScreenStory.Whole">
             <summary>The lines are the whole of it from the beginning, and not only those that were on the screen.</summary>
         </member>
+        <member name="T:VibeCast.AheadScript">
+            <summary>What is known of something before it is open. Since version 34.</summary>
+            <param name="Whole">Nothing is missing in the lines.</param>
+            <param name="Lines">What is said, from the subtitles. Empty without any that can be read.</param>
+        </member>
+        <member name="M:VibeCast.AheadScript.#ctor(System.Boolean,System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.TimeSpan,System.String}},System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.TimeSpan,System.String}},System.TimeSpan)">
+            <summary>What is known of something before it is open. Since version 34.</summary>
+            <param name="Whole">Nothing is missing in the lines.</param>
+            <param name="Lines">What is said, from the subtitles. Empty without any that can be read.</param>
+        </member>
+        <member name="P:VibeCast.AheadScript.Whole">
+            <summary>Nothing is missing in the lines.</summary>
+        </member>
+        <member name="P:VibeCast.AheadScript.Lines">
+            <summary>What is said, from the subtitles. Empty without any that can be read.</summary>
+        </member>
         <member name="T:VibeCast.PlayerChoice">
             <summary>Something that can be chosen about what plays, by the names its menu has too. Since version 31.</summary>
             <param name="Name">"Quality", "Subtitles", "Audio" or "Speed".</param>
@@ -1210,6 +1226,12 @@
             missing. Since version 31.
             </summary>
         </member>
+        <member name="M:VibeCast.IGuide.Ahead(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>
+            What is said in something that isn't open, and its chapters, to find a part of it before it starts. Null when that can't be read ahead, as in a
+            streaming app. The person may not want to know what is in it. Since version 34.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)">
             <summary>Goes to this place, as with the timeline. Says what is wrong, or null. Since version 31.</summary>
             <param name="plays">It goes on from there. Otherwise it stays paused if it was.</param>
@@ -1243,6 +1265,11 @@
         </member>
         <member name="M:VibeCast.IGuide.Play(VibeCast.Pick)">
             <summary>Starts it, or opens its page when it does not start by itself.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Play(VibeCast.Pick,System.Nullable{System.TimeSpan},System.Threading.Tasks.Task)">
+            <summary>Starts it at a part of it. Says what is wrong, or null. Since version 34.</summary>
+            <param name="at">Null to begin where it would by itself. Some streaming apps can't begin elsewhere: <see cref="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)"/> has to do that then.</param>
+            <param name="ready">In a streaming app the picture and the sound wait for this, so that nobody sees another part first, but not for longer than some seconds.</param>
         </member>
         <member name="M:VibeCast.IGuide.Queue(VibeCast.Pick)">
             <summary>Adds it to the queue of the party. Says what is wrong, or null.</summary>

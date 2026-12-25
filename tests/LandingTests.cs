@@ -115,4 +115,69 @@ public class LandingTests
         foreach (var n in new[] { 14, 99 }) await box.Run(new("1", "open", (JsonObject)JsonNode.Parse($$"""{"find":"Film 1","kind":"series","season":5,"episode":{{n}},"how":"play","asked":true,"scene":["desert"]}""")!), default);
         Assert.Equal(["e1", "film:1"], opened); // Without that episode, the page of the series.
     }
+
+    [Fact]
+    public void ASentenceThatIsNotRememberedExactlyIsFoundByItsWords()
+    {
+        List<(TimeSpan, string)> film = [.. Film, (S(2000), "You shall never reach the lighthouse"), (S(2006), "before the lantern dies")];
+        Assert.Equal(S(1995), Landing.Spot(film, [], new(null, ["we must reach that lighthouse by lantern"])));
+        Assert.Null(Landing.Spot(film, [], new(null, ["the lighthouse on fire"]))); // One word is too little.
+    }
+
+    private static readonly AheadScript Script = new(true, [.. Film], [], S(6000));
+
+    private static (Toolbox Box, FakeGuide Guide, List<Place?> Opened) Opens(bool screen, AheadScript? script)
+    {
+        var (g, opened) = (new FakeGuide { Idle = true, Reads = script }, new List<Place?>());
+        return (new(g, () => new(false, screen)) { Act = (_, _, place) => { opened.Add(place); return Task.FromResult<string?>(null); } }, g, opened);
+    }
+    private static Task<Result> Open(Toolbox box, string more) => box.Run(new("1", Toolbox.Open, (JsonObject)JsonNode.Parse($$"""{"find":"Film 1","kind":"film","how":"play","asked":true,{{more}}}""")!), default);
+
+    [Fact]
+    public async Task ThePartIsFoundBeforeItOpens()
+    {
+        var (box, _, opened) = Opens(true, Script);
+        Assert.Contains("0:10:05", (await Open(box, "\"scene\":[\"Wilson\"]")).Text);
+        Assert.Equal(S(605), opened.Single()!.At);
+        Assert.True(opened.Single()!.Sure);
+    }
+
+    [Fact]
+    public async Task WhoeverAnswersReadsItOnceWhenTheWordsDontFit()
+    {
+        var (box, _, opened) = Opens(true, Script);
+        var first = await Open(box, "\"scene\":[\"submarine\"]");
+        Assert.True(first.Wrong);
+        Assert.Contains("He was only a volleyball", first.Text);
+        Assert.Empty(opened);
+        await Open(box, "\"scene\":[\"submarine\"]"); // Not again.
+        Assert.Equal(Landed.Lost, opened.Single()!.How);
+        Assert.Null(opened.Single()!.At);
+        await Open(box, "\"at\":\"0:25:00\"");
+        Assert.Equal(S(1500), opened[1]!.At);
+    }
+
+    [Fact]
+    public async Task NothingOfItIsSentWithoutTheirYes()
+    {
+        var (box, _, opened) = Opens(false, Script);
+        Assert.DoesNotContain("volleyball", (await Open(box, "\"scene\":[\"submarine\"]")).Text);
+        Assert.Equal(Landed.Lost, opened.Single()!.How);
+    }
+
+    [Fact]
+    public async Task WhatCantBeReadAheadIsFoundOnceItPlays()
+    {
+        var (box, _, opened) = Opens(true, null);
+        await Open(box, "\"scene\":[\"Wilson\"]");
+        Assert.False(opened.Single()!.Sure);
+    }
+
+    [Fact]
+    public async Task ItIsNotMovedWhenItBeganThere()
+    {
+        var g = new FakeGuide { Shows = Video.Title };
+        Assert.Equal((Landed.There, S(300)), await Go(g, new(S(300), [])));
+        Assert.DoesNotContain(g.Asked, a => a.StartsWith("seek"));
+    }
 }

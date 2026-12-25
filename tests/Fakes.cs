@@ -27,7 +27,7 @@ internal sealed class FakeGuide : IGuide
     {
         Asked.Add($"find {words} {kind} {most}");
         if (Fails is not null) throw Fails;
-        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film }, Film(2)]);
+        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null }, Film(2)]);
     }
     public Task<IReadOnlyList<Pick>> Suggest(PickWish wish, CancellationToken ct = default) { Asked.Add($"suggest {wish.Kind} {wish.Genre} {wish.Light} {wish.MostMinutes}"); return Task.FromResult<IReadOnlyList<Pick>>([Film(3)]); }
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
@@ -59,6 +59,9 @@ internal sealed class FakeGuide : IGuide
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);
+    public AheadScript? Reads { get; set; }
+    public Task<AheadScript?> Ahead(Pick pick, CancellationToken ct = default) { Asked.Add($"ahead {pick.Id}"); return Task.FromResult(Reads); }
+    public Task<string?> Play(Pick pick, TimeSpan? at, Task? ready = null) { Asked.Add($"play {pick.Id} {at}"); return Task.FromResult<string?>(null); }
     public Task<string?> Queue(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Search(string words) => Task.FromResult<string?>(null);
 }
