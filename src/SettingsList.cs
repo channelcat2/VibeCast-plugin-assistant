@@ -73,12 +73,24 @@ internal static class SettingsList
                     yield return new(who, MenuIcons.Leave, "Sign out", () => "VibeCast forgets the sign-in, and ChatGPT is told so.") { Do = async () => { a.Forget(); await a.Plan.SignOut(); } };
                 }
             }
-            var models = service.Key is null && service.From is null ? a.PlanModels : service.Models;
-            if (models.Length > 0)
-                yield return new(who, MenuIcons.Chip, "Model", () => "More capable ones think of better things, but are slower and use up more. A question costs from a fraction of a cent to a few cents.")
+            var plan = service.Key is null && service.From is null;
+            if (plan) a.NeedPlanModels();
+            (string Id, string Name)[] Models() => plan ? a.PlanModels : service.Models;
+            string Name(string id) => Models().FirstOrDefault(m => m.Id == id).Name?.Split(',')[0] ?? id;
+            // Another plugin says itself which model goes first.
+            var free = service.From is null ? 1 : 0;
+            if (free == 1)
+                yield return new(who, MenuIcons.Clock, "Speed", () => $"Fast answers soonest. Smart takes longer and thinks of better things, and uses up more. Balanced is in between. {(s.Models.ContainsKey(service.Id) ? "You chose a model yourself, so this only changes how long it thinks." : "This chooses the model, and how long it thinks.")}")
                 {
-                    Value = () => models.FirstOrDefault(m => m.Id == s.Model(service)).Name ?? models[0].Name, Choices = () => [.. models.Select(m => m.Name)], At = () => Math.Max(0, Array.FindIndex(models, m => m.Id == s.Model(service))),
-                    Pick = i => Set(() => s.Models[service.Id] = models[i].Id, true),
+                    Value = () => Paces.All.First(p => p.Pace == s.Pace).Name, Choices = () => [.. Paces.All.Select(p => p.Name)], At = () => Array.FindIndex(Paces.All, p => p.Pace == s.Pace),
+                    Pick = i => Set(() => s.Pace = Paces.All[i].Pace, true),
+                };
+            if (plan ? s.Plan is not null : service.Models.Length > 0)
+                yield return new(who, MenuIcons.Chip, "Model", () => "Automatic takes the one that goes with the speed. A question costs from a fraction of a cent to a few cents.")
+                {
+                    Choices = () => [.. free == 1 ? [Paces.Model(service.Id, Models(), s.Pace) is { Length: > 0 } now ? $"Automatic ({Name(now)})" : "Automatic"] : Array.Empty<string>(), .. Models().Select(m => m.Name)],
+                    At = () => free == 1 && !s.Models.ContainsKey(service.Id) ? 0 : Math.Max(0, Array.FindIndex(Models(), m => m.Id == s.Model(service, a.PlanModels)) + free),
+                    Pick = i => Set(() => { if (i < free) s.Models.Remove(service.Id); else if (Models().ElementAtOrDefault(i - free).Id is { } id) s.Models[service.Id] = id; }, true),
                 };
         }
         if (a.Service?.Id is "chatgpt" or "chatgpt-plan")

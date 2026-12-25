@@ -176,7 +176,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         {
             _last = DateTime.UtcNow;
             if (_talk == talk && e is null && _answer.Length > 0) { _past.Add((_asked, _answer.ToString())); if (_past.Count > 12) _past.RemoveAt(0); }
-            if (e is null) _host.Log($"answered in {talk.Turns} turns, the first of it after {talk.Waited} ms");
+            if (e is null) _host.Log($"answered in {talk.Turns} turns, the first of it after {talk.Waited} ms, by {_with}: {talk.Steps}");
             if (!Now()) return;
             if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
             _page!.Ended(e);
@@ -188,6 +188,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     /// <summary>Which models the plan of the person has. Asked for once, and again after a sign-in.</summary>
     internal (string Id, string Name)[] PlanModels { get; private set; } = [];
     internal async Task LoadPlanModels() => PlanModels = [.. await _plan.Models(CancellationToken.None)];
+    /// <summary>For the settings, which show them once they are there.</summary>
+    internal async void NeedPlanModels()
+    {
+        if (!UsesPlan || _settings.Plan is null || PlanModels.Length > 0 || _asksModels) return;
+        _asksModels = true;
+        try { await LoadPlanModels(); }
+        catch (Trouble) { }
+        finally { _asksModels = false; }
+    }
+    private bool _asksModels;
 
     /// <summary>The first suggestions need the library and the catalogue. They are read while the first answer is still being thought of.</summary>
     private async Task Warm()
@@ -196,23 +206,26 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { }
     }
 
+    private string _with = ""; // The model and how much it thinks, for the log.
     private IMind Mind()
     {
         var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
         var along = service.From?.SaysAlong ?? service.Id == "claude";
         var brief = new Brief(along ? Briefing.Along : Briefing.Text, Toolbox.All(_host.Guide.Genres, along), _settings.Internet);
-        var model = _settings.Model(service) is { Length: > 0 } m ? m : PlanModels.FirstOrDefault().Id ?? throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
+        var model = _settings.Model(service, PlanModels) is { Length: > 0 } m ? m : throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
+        var effort = Paces.Effort(model, _settings.Pace);
+        _with = service.From is null ? $"{model}, {effort}{(_settings.Fast && service.Id.StartsWith("chatgpt", StringComparison.Ordinal) ? ", fast mode" : "")}" : model;
         if (service.From is { } from) return from.Ready() ? from.Begin(brief, model) : throw new Trouble($"{service.Name} isn't ready. See the settings of the assistant.", true);
         var (key, other) = ("", AssistantSettings.Standin);
         if (other is not null) key = "stand-in";
         else if (service.Key is { } name) key = (_settings.Keys.TryGetValue(name, out var kept) ? _host.Unprotect(kept) : null) ?? throw new Trouble($"There is no key for {service.Said} yet. Add it in the settings.", true);
         return service.Id switch
         {
-            "claude" => new Claude(key, model, brief, other),
-            "gemini" => new Gemini(key, model, brief, other ?? Gemini.Address),
-            "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = "low", Fast = _settings.Fast }, model, brief),
-            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = "low", Fast = _settings.Fast }, model, brief),
-            _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)), model, brief),
+            "claude" => new Claude(key, model, brief, other, effort),
+            "gemini" => new Gemini(key, model, brief, other ?? Gemini.Address, effort),
+            "chatgpt" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, _ => Task.FromResult(key)) { Effort = effort, Fast = _settings.Fast }, model, brief),
+            "chatgpt-plan" => new Responses(new("ChatGPT", other ?? ChatGptPlan.Api, other is null ? _plan.Key : _ => Task.FromResult(key)) { Plan = true, Effort = effort, Fast = _settings.Fast }, model, brief),
+            _ => new Responses(new("Grok", other ?? "https://api.grok.com/v1", _ => Task.FromResult(key)) { Effort = effort }, model, brief),
         };
     }
 
@@ -413,12 +426,13 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     {
         _landing?.Cancel();
         var landing = _landing = new CancellationTokenSource();
-        if (!p.Plays) _host.Tell("Assistant", "Press Play, and it goes to the part you asked about.", MenuIcons.Play);
+        if (!p.Plays) _host.Tell("Assistant", "Choose where to watch it. Once it plays, it goes to the part you asked about.", MenuIcons.Play);
         try
         {
-            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token);
+            var saw = "nothing to look in";
+            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token, saw: s => saw = s);
             if (_landing != landing) return;
-            _host.Log($"a part of what was opened: {how}");
+            _host.Log($"a part of what was opened: {how}, {saw}");
             if (how == Landed.There) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
             // The one who answers can read all of it, when they allow that. Only once for each question.
             else if (how == Landed.Lost && _settings.Screen && !sought && _page is null)

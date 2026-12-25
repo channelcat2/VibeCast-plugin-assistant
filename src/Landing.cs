@@ -42,7 +42,10 @@ internal static class Landing
             for (var i = 0; i < plain.Count; i++)
                 // A phrase can go on in the next line.
                 if (plain[i].Text.Contains(words[w], StringComparison.Ordinal) || i + 1 < plain.Count && !plain[i + 1].Text.Contains(words[w], StringComparison.Ordinal) && (plain[i].Text + plain[i + 1].Text).Contains(words[w], StringComparison.Ordinal)) said.Add(plain[i].At);
-            foreach (var at in said) hits.Add((at, w, 1 / Math.Sqrt(said.Count), false));
+            // Said ten times in one scene it still belongs to that scene. Said in ten of them it tells little.
+            var (scenes, began) = (0, TimeSpan.MinValue);
+            foreach (var at in said) if (began == TimeSpan.MinValue || at - began > Scene) (scenes, began) = (scenes + 1, at);
+            foreach (var at in said) hits.Add((at, w, 1 / Math.Sqrt(scenes), false));
             var titled = chapters.Where(c => Wording.Bare(c.Title).Contains(words[w], StringComparison.Ordinal)).ToList();
             foreach (var c in titled) hits.Add((c.At, w, 1.5 / Math.Sqrt(titled.Count), true));
         }
@@ -78,14 +81,15 @@ internal static class Landing
 
     /// <param name="before">What was on when it was opened.</param>
     /// <param name="step">Between two looks. Shorter in tests.</param>
-    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null)
+    /// <param name="saw">Told how much there was to look in, for the log.</param>
+    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null, int? looks = null, Action<string>? saw = null)
     {
         var wait = step ?? TimeSpan.FromMilliseconds(500);
         // What only opens its page waits for the person to press Play there.
-        var most = pick.Plays ? 480 : 1200;
-        TimeSpan? goal = null;
+        var most = looks ?? (pick.Plays ? 480 : 1200);
+        TimeSpan? goal = null, last = null;
         var stays = false; // It was on until the end, and could not be moved.
-        var (looks, still, script, chapters) = (0, 0, false, false);
+        var (tries, still, script, chapters) = (0, 0, false, false);
         for (var i = 0; i < most; i++)
         {
             if (i > 0) await Task.Delay(wait, ct);
@@ -99,13 +103,19 @@ internal static class Landing
                 if (await guide.Player(ct) is not { } player) continue;
                 if (now.Length <= TimeSpan.Zero && ++still > 40) return (Landed.Fixed, default);
                 if (!player.Moves || now.Length <= TimeSpan.Zero) continue;
+                // While an ad is on, the film stands still, and nothing of it is known yet.
+                (last, var goes) = (now.At, last is { } l && now.At > l);
+                if (!goes) continue;
                 if (place.Words.Count > 0)
                 {
-                    var lines = (await guide.Script(ct)).Lines;
-                    (script, chapters) = (lines.Count > 0, player.Chapters.Count > 0);
+                    // Not whole is only what was on the screen, perhaps still of an ad.
+                    var (whole, lines) = await guide.Script(ct);
+                    if (!whole) lines = [];
+                    (script, chapters) = (whole && lines.Count > 0, player.Chapters.Count > 0);
+                    saw?.Invoke($"{lines.Count} lines{(whole ? "" : ", not whole")}, {player.Chapters.Count} chapters, {now.Length:h\\:mm\\:ss} long");
                     goal = Spot(lines, player.Chapters, place);
                     // Subtitles may take a moment to come.
-                    if (goal is null && !script && ++looks < 6) continue;
+                    if (goal is null && !script && ++tries < 12) continue;
                 }
                 goal ??= place.At;
                 if (goal is null) return (script || chapters ? Landed.Lost : Landed.Blind, default);

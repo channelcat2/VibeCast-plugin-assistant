@@ -13,6 +13,11 @@ internal sealed class FakeGuide : IGuide
     public bool Idle { get; set; }
     public bool Series { get; set; }
     public bool Live { get; set; }
+    /// <summary>An ad is on.</summary>
+    public bool Stands { get; set; }
+    /// <summary>It is further on at each look.</summary>
+    public bool Runs { get; set; }
+    private int _looks;
     public string Shows { get; set; } = "Secret title";
     /// <summary>So often it does not go where it should.</summary>
     public int Refuses { get; set; }
@@ -28,7 +33,7 @@ internal sealed class FakeGuide : IGuide
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
     public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
     public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
-    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", Shows, "About", !Idle, TimeSpan.FromMinutes(5), Live ? TimeSpan.Zero : TimeSpan.FromMinutes(90))); }
+    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", Shows, "About", !Idle, Stands ? TimeSpan.Zero : TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(Runs ? _looks++ : 0), Live ? TimeSpan.Zero : TimeSpan.FromMinutes(90))); }
     public ScreenStory Tale { get; set; } = ScreenStory.None;
     public Task<ScreenStory> Story(CancellationToken ct = default) => Task.FromResult(Tale);
     public PlayerInfo? Plays { get; set; } = new() { Moves = true, Choices = [new("Quality", "Auto (480p)", ["Auto", "2160p", "480p"])], Facts = [("Picture", "854 × 480")], Chapters = [(TimeSpan.FromMinutes(40), "The storm")] };

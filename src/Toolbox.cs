@@ -183,6 +183,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     }
 
     /// <summary>The part of it that they want. Null for all of it.</summary>
+    /// <summary>The name of a tool for the log. Whatever else it made up is not written down.</summary>
+    public static string Known(string name) => name.Length < 30 && All([], false).Any(t => t.Name == name) ? name : "something unknown";
+
     private static Place? Begins(JsonObject o)
     {
         List<string> words = [.. (o["scene"] as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 100).Take(8)];
@@ -333,7 +336,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
                     if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
                     if (await Act(pick, how, part) is { } wrong) return No(wrong);
-                    return Say(part is null ? "Done." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens. Once they press Play there, it goes to that part by itself.");
+                    return Say(part is null ? "Done." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
                 default: return No("There is no such tool.");
             }
         }

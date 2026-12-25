@@ -24,6 +24,9 @@ internal sealed class Talk
     /// <summary>Milliseconds until the first words or cards of the last answer.</summary>
     public long Waited { get; private set; }
     private void First() { if (Waited == 0) Waited = Math.Max(1, Environment.TickCount64 - _began); }
+    /// <summary>Where the time of the last answer went, for the log. Has no words of anybody.</summary>
+    public string Steps => string.Join("; ", _steps);
+    private readonly List<string> _steps = [];
     /// <summary>How often it was asked for the last answer.</summary>
     public int Turns { get; private set; }
     /// <summary>How many letters it has been told so far. All of them go along with every question.</summary>
@@ -67,13 +70,16 @@ internal sealed class Talk
     {
         _said = false;
         _words.Clear();
+        _steps.Clear();
         for (var round = 0; round < Rounds; round++)
         {
             var (wants, said) = (new List<Wants>(), false);
             Turns = round + 1;
+            var (from, sign) = (Environment.TickCount64, 0L);
             await foreach (var bit in Aside(ct))
             {
                 ct.ThrowIfCancellationRequested();
+                if (sign == 0) sign = Environment.TickCount64;
                 switch (bit)
                 {
                     case Said s: said |= !string.IsNullOrWhiteSpace(s.Text); _said |= said; _words.Append(s.Text); First(); Says?.Invoke(s.Text); break;
@@ -82,10 +88,13 @@ internal sealed class Talk
                     case Wants w: wants.Add(w); break;
                 }
             }
+            var thought = Environment.TickCount64;
+            _steps.Add($"{(sign > 0 ? sign : thought) - from} ms to the first sign, {thought - from} ms in all");
             if (wants.Count == 0) { if (_mind.Unfinished) continue; _said = false; return; }
             // All at once: each waits for something else.
             var results = await Task.WhenAll(wants.Select(w => Do(w, ct)));
             ct.ThrowIfCancellationRequested();
+            _steps[^1] += $", then {string.Join(" and ", wants.Select(w => Toolbox.Known(w.Name)).Distinct())} for {Environment.TickCount64 - thought} ms";
             _mind.Hear(results);
             Size += results.Sum(r => r.Text.Length);
             // When all is said and shown there is nothing left to answer. It hears that along with the next question.

@@ -24,7 +24,7 @@ def plan(words, results):
     if "part of" in w:
         # "show me the part of salt with 41": the title, then what is said there.
         t, s = w.split("part of")[1].split(" with ")
-        return [("call", "open", {"find": t.strip(), "how": "play", "asked": True, "say": "Here is that part.", "scene": [s.strip(" .?!")], **({"kind": "video"} if "video" in t else {})})] if not results else [("say", results[-1][:200])]
+        return [("call", "open", {"find": t.strip(), "how": "play", "asked": True, "say": "Here is that part.", "scene": [s.strip(" .?!")], **({"kind": "video"} if "video" in t else {}), **({"kind": "film", "year": int(t.strip()[-4:]), "find": t.strip()[:-5]} if t.strip()[-4:].isdigit() else {})})] if not results else [("say", results[-1][:200])]
     if "lamps" in w:
         return [("call", "open", {"find": "A Thousand Lanterns", "kind": "film", "how": "play", "asked": "play" in w, "say": "That's A Thousand Lanterns. Enjoy!"})] if not results else [("say", "A Thousand Lanterns isn't here, I'm afraid.")]
     if "take me back" in w:

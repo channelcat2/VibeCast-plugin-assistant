@@ -18,6 +18,7 @@ public class LandingTests
         Assert.Equal(S(605), Landing.Spot(Film, [], new(null, ["Wilson", "sorry", "boat"])));
         Assert.Equal(S(613), Landing.Spot(Film, [], new(null, ["Wilson, come back", "sorry"]))); // Over two lines.
         Assert.Null(Landing.Spot(Film, [], new(null, ["submarine"])));
+        Assert.Equal(S(495), Landing.Spot([.. Enumerable.Range(0, 9).Select(i => (S(500 + i * 5), "Shakespeare, a boy"))], [], new(null, ["Shakespeare"]))); // All in one scene.
         Assert.Null(Landing.Spot([.. Enumerable.Range(0, 50).Select(i => (S(i * 100), "the boat"))], [], new(null, ["boat"]))); // Everywhere is nowhere.
     }
 
@@ -32,7 +33,7 @@ public class LandingTests
     [Theory, InlineData("Bread — How to Bake Bread (4K)", true), InlineData("How to bake bread", true), InlineData("Something else", false), InlineData(null, false)]
     public void ItKnowsWhatPlays(string? shown, bool same) => Assert.Equal(same, Landing.Same(shown, Video));
 
-    private static async Task<(Landed How, TimeSpan At)> Go(FakeGuide g, Place place, Pick? pick = null, string? before = null) => await Landing.Go(g, pick ?? Video, place, before, default, TimeSpan.FromMilliseconds(1));
+    private static async Task<(Landed How, TimeSpan At)> Go(FakeGuide g, Place place, Pick? pick = null, string? before = null) { g.Runs = true; return await Landing.Go(g, pick ?? Video, place, before, default, TimeSpan.FromMilliseconds(1), 100); }
 
     [Fact]
     public async Task ItWaitsForItToPlayAndTriesAgainAfterAnAd()
@@ -59,7 +60,7 @@ public class LandingTests
     {
         var g = new FakeGuide { Shows = Video.Title, Words = (true, Film) };
         Assert.Equal(Landed.Lost, (await Go(g, new(null, ["submarine"]))).How);
-        g = new() { Shows = Video.Title, Plays = new() { Moves = true } };
+        g = new() { Shows = Video.Title, Plays = new() { Moves = true }, Words = (false, Film) };
         Assert.Equal(Landed.Blind, (await Go(g, new(null, ["Wilson"]))).How);
         Assert.Equal((Landed.There, S(100)), await Go(g, new(S(100), ["Wilson"]))); // The time alone does.
         Assert.Equal(Landed.Lost, (await Go(g, new(S(90 * 60), []))).How); // After its end.
@@ -74,7 +75,10 @@ public class LandingTests
         var goes = Go(g, new(null, ["Wilson"]));
         await Task.Delay(300);
         Assert.False(goes.IsCompleted);
-        (g.Words, g.Plays) = ((true, Film), new() { Moves = true });
+        (g.Plays, g.Stands) = (new() { Moves = true }, true);
+        await Task.Delay(200);
+        Assert.False(goes.IsCompleted);
+        (g.Words, g.Stands) = ((true, Film), false);
         Assert.Equal((Landed.There, S(605)), await goes);
     }
 
@@ -90,7 +94,7 @@ public class LandingTests
         async Task<Result> Run(string name, string input) => await box.Run(new("1", name, (JsonObject)JsonNode.Parse(input)!), default);
         var r = await Run("open", """{"find":"Film 1","kind":"film","how":"page","asked":true,"at":"1:02:03","scene":["wilson"," sorry "]}""");
         Assert.False(r.Wrong);
-        Assert.Contains("press Play", r.Text); // It only has a page.
+        Assert.Contains("Once it plays", r.Text); // It only has a page.
         await Run("open", """{"find":"Film 2","kind":"film","how":"play","asked":true}""");
         Assert.Equal(["play film:1 01:02:03 wilson,sorry", "play film:2  "], opened);
         await Run("show", """{"title":"Here","picks":[{"find":"Film 1","kind":"film","why":"x","scene":["wilson"]},{"find":"Film 2","kind":"film","why":"y"}]}""");

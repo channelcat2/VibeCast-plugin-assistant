@@ -6,6 +6,9 @@ namespace VibeCast.Assist;
 internal sealed class Sentences
 {
     private readonly StringBuilder _rest = new();
+    /// <summary>The first sentence may be cut at a comma after this many letters, so that the voice begins sooner.</summary>
+    private const int Enough = 24;
+    private bool _begun;
 
     public IEnumerable<string> Add(string piece)
     {
@@ -15,6 +18,7 @@ internal sealed class Sentences
         {
             if (Clean(_rest.ToString(0, end)) is { Length: > 0 } s) all.Add(s);
             _rest.Remove(0, end);
+            _begun = true;
         }
         return all;
     }
@@ -32,6 +36,7 @@ internal sealed class Sentences
         for (var i = 0; i < _rest.Length - 1; i++)
         {
             if (_rest[i] == '\n') return i + 1;
+            if (!_begun && i >= Enough && _rest[i] is ',' or ';' or ':' && char.IsWhiteSpace(_rest[i + 1])) return i + 1;
             if (_rest[i] is not ('.' or '!' or '?' or '…' or '。' or '！' or '？')) continue;
             if (_rest[i] is '。' or '！' or '？') return i + 1;
             var after = i + 1;

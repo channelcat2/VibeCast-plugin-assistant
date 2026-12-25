@@ -70,6 +70,8 @@ internal sealed class AssistantSettings
     /// <summary>Only when it is called by its name.</summary>
     public bool ByName { get; set; }
     public bool Internet { get; set; } = true;
+    /// <summary>Whether answers come soon or are thought through.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))] public Pace Pace { get; set; }
     /// <summary>ChatGPT answers sooner, for more of the plan or the credit.</summary>
     public bool Fast { get; set; }
     /// <summary>What was watched and played may be sent. Off until the person turns it on.</summary>
@@ -105,7 +107,9 @@ internal sealed class AssistantSettings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"the settings can't be saved: {e.GetType().Name}"); }
     }
 
-    public string Model(Service s) => Models.GetValueOrDefault(s.Id) ?? s.Models.FirstOrDefault().Id ?? "";
+    /// <summary>The model they chose themselves, or the one that goes with the pace.</summary>
+    /// <param name="has">Those that a plan has, which only its service can tell.</param>
+    public string Model(Service s, (string Id, string Name)[]? has = null) => Models.GetValueOrDefault(s.Id) ?? Paces.Model(s.Id, s.Models.Length > 0 ? s.Models : has ?? [], Pace);
     /// <summary>A stand-in for the services on this PC, for tests: see tools/standin.py. It gets no key.</summary>
     public static readonly string? Standin = Environment.GetEnvironmentVariable("VIBECAST_ASSISTANT") is { } s && s.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) ? s : null;
     /// <summary>It can answer.</summary>

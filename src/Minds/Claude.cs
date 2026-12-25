@@ -14,12 +14,14 @@ internal sealed class Claude : IMind
     public const string First = "claude-opus-5-6";
     private readonly AnthropicClient _client;
     private readonly string _model;
+    private readonly Effort _effort;
     private readonly List<BetaToolUnion> _tools = [];
     private readonly List<BetaTextBlockParam> _system;
     private readonly List<BetaMessageParam> _past = [];
 
-    public Claude(string key, string model, Brief brief, string? address = null)
+    public Claude(string key, string model, Brief brief, string? address = null, string effort = "low")
     {
+        _effort = effort == "medium" ? Effort.Medium : Effort.Low;
         _client = new AnthropicClient { ApiKey = key, MaxRetries = 1 };
         if (address is not null) _client = new AnthropicClient { ApiKey = key, MaxRetries = 0, BaseUrl = address };
         _model = model;
@@ -70,7 +72,7 @@ internal sealed class Claude : IMind
         var ask = new MessageCreateParams
         {
             Model = _model, MaxTokens = 16000, System = _system, Tools = _tools, Messages = [.. _past],
-            Thinking = new BetaThinkingConfigAdaptive(), OutputConfig = new() { Effort = Effort.Low },
+            Thinking = new BetaThinkingConfigAdaptive(), OutputConfig = new() { Effort = _effort },
             CacheControl = new BetaCacheControlEphemeral(),
         };
         // A question that the model declines is answered by another one of theirs in the same request, where there is one.

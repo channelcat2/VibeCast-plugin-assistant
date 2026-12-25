@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace VibeCast.Assist.Minds;
 
 /// <summary>Gemini, through the Interactions API, with a key of the person. Google is asked to keep nothing of the conversation.</summary>
-internal sealed class Gemini(string key, string model, Brief brief, string address = Gemini.Address) : Past
+internal sealed class Gemini(string key, string model, Brief brief, string address = Gemini.Address, string effort = "low") : Past
 {
     public const string First = "gemini-helium", Address = "https://generativelanguage.googleapis.com/v1beta";
 
@@ -26,7 +26,7 @@ internal sealed class Gemini(string key, string model, Brief brief, string addre
         var body = new JsonObject
         {
             ["model"] = model, ["input"] = Copy(), ["system_instruction"] = brief.Text, ["tools"] = tools, ["store"] = false, ["stream"] = true,
-            ["generation_config"] = new JsonObject { ["thinking_level"] = "low" },
+            ["generation_config"] = new JsonObject { ["thinking_level"] = effort },
         };
         var (steps, done) = (new SortedDictionary<int, (JsonObject Step, StringBuilder Arguments)>(), false);
         await foreach (var e in Wire.Stream($"{address}/interactions", body, h => h.Add("x-goog-api-key", key), Wrong, ct))
