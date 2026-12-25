@@ -280,7 +280,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private Task<string?> Start(Pick p, string how)
     {
         if (how == "queue" || _page is null || _answer.Length == 0) return Do(p, how);
-        _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]));
+        _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]) { Starts = how == "play" });
         (_opens, _leaves) = ((p, how), true);
         return Task.FromResult<string?>(null);
     }
@@ -346,7 +346,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     }, p.Title);
 
     /// <summary>What OK does: films and series open their page, and the rest starts.</summary>
-    internal void Choose(Pick p) => _ = Does(p, p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
+    internal void Choose(Pick p, bool starts = false) => _ = Does(p, !starts && p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
 
     /// <summary>They chose it themselves, which the assistant hears of with the next question.</summary>
     internal Task<string?> Does(Pick p, string how)

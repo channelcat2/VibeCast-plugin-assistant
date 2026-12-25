@@ -4,7 +4,11 @@ using System.Text.Json.Nodes;
 namespace VibeCast.Assist;
 
 /// <summary>A row of suggestions, as the assistant wants it shown.</summary>
-internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)> Picks);
+internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)> Picks)
+{
+    /// <summary>OK starts one, also a film, whose page it would open otherwise.</summary>
+    public bool Starts { get; init; }
+}
 
 /// <summary>What it may see of the person. Each is a switch of theirs.</summary>
 internal readonly record struct Sight(bool History, bool Screen);
@@ -274,7 +278,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     var (pick, how) = (which1[0], o.Text("how") ?? "page");
                     if (o.Text("say")?.Trim() is { Length: > 0 } before) Says?.Invoke(before);
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
-                    if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")])); return Say("It is shown as a card, and starts when they choose it."); }
+                    if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play" }); return Say("It is shown as a card, and starts when they choose it."); }
                     return await Act(pick, how) is { } wrong ? No(wrong) : Say("Done.");
                 default: return No("There is no such tool.");
             }

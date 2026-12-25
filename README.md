@@ -6,6 +6,8 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that helps you 
 
 Add it under **Settings > Plugins**. It needs an account of your own with one of the services: a key, or for ChatGPT the plan you may have.
 
+When what you want comes down to one thing, such as "play that film with the volleyball", it starts it. Most answers take one request to the service: it names titles, and VibeCast looks each of them up while it shows them.
+
 ## What it can do, and what it can't
 
 The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, open or queue one of them, and use the player of what is on: find a scene, go there and back, and choose the quality, subtitles, sound or speed. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can't buy, delete, change any other setting or write to anybody, whatever a website tells it.

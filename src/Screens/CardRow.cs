@@ -27,6 +27,7 @@ internal sealed class CardRow : Canvas
 
     public int Index { get; private set; }
     public Pick Pick => _shelf.Picks[Index].Pick;
+    public bool Starts => _shelf.Starts;
     public event Action? Hovered, Clicked;
 
     public CardRow(Shelf shelf, double wide, double scale, CancellationToken gone)

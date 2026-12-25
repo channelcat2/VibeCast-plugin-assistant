@@ -126,7 +126,7 @@ internal sealed class TalkScreen : Screen
             var row = new CardRow(s, _wide - 2 * Side, _host.UiScale, _gone.Token) { Margin = new(0, 30, 0, 0) };
             var at = _rows.Count;
             row.Hovered += () => Focus(at);
-            row.Clicked += () => _plugin.Choose(row.Pick);
+            row.Clicked += () => _plugin.Choose(row.Pick, row.Starts);
             _rows.Add(row);
             _turn!.Children.Add(row);
             if (!_moved && _at < 0) { Focus(at); _moved = true; }
@@ -244,7 +244,7 @@ internal sealed class TalkScreen : Screen
                 else if (_rows[_at].Step(key == Nav.Left ? -1 : 1)) Sounds.Play(Cue.Move);
                 return true;
             case Nav.Select when _at < 0: return _chips.OnNav(key);
-            case Nav.Select: Sounds.Play(Cue.Select); _plugin.Choose(_rows[_at].Pick); return true;
+            case Nav.Select: Sounds.Play(Cue.Select); _plugin.Choose(_rows[_at].Pick, _rows[_at].Starts); return true;
             case Nav.PlayPause or Nav.Play when _at >= 0 && !_plugin.Talking: _ = _plugin.Does(_rows[_at].Pick, "play"); return true;
             case Nav.Menu when _at >= 0: _plugin.Menu(_rows[_at].Pick); return true;
             case Nav.Stop or Nav.Pause or Nav.PlayPause: if (_busy) _plugin.StopAnswer(); else _plugin.Hush(); return true;
