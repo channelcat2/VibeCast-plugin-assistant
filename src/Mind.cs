@@ -19,6 +19,8 @@ public sealed record Result(string Id, string Name, string Text, bool Wrong = fa
 {
     /// <summary>Titles that it named and that are nowhere to be found.</summary>
     public IReadOnlyList<string> Lost { get; init; } = [];
+    /// <summary>The person sees all there is to say about it, so nothing has to follow.</summary>
+    public bool Ends { get; init; }
 }
 
 /// <summary>Something that goes wrong in a way the person can do something about, in words for the screen.</summary>

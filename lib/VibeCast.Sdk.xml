@@ -1029,6 +1029,74 @@
         <member name="P:VibeCast.Pick.Picture">
             <summary>Loads its picture about this many pixels wide, on any thread. Null when there is none.</summary>
         </member>
+        <member name="P:VibeCast.Pick.Quality">
+            <summary>The best copy of a film in their own library, such as "4K", "1080p" or "SD". Only from <see cref="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)"/>, and empty when it is not known. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.Pick.Bytes">
+            <summary>How large that copy is. 0 when it is not known. Since version 32.</summary>
+        </member>
+        <member name="T:VibeCast.OwnedWish">
+            <summary>Which of the films or series in their own library. What is not set does not matter. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Person">
+            <summary>The full name of somebody who plays in it or directed it.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Genre">
+            <summary>As the library calls it.</summary>
+        </member>
+        <member name="P:VibeCast.OwnedWish.Below4K">
+            <summary>Only films whose best copy is less than 4K.</summary>
+        </member>
+        <member name="T:VibeCast.DownloadOffer">
+            <summary>What the plugin that downloads can do about a title now. Since version 32.</summary>
+            <param name="Key">The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</param>
+            <param name="Options">Such as "Upgrade to 4K". Empty when there is nothing to do.</param>
+            <param name="Now">It is on its way already.</param>
+        </member>
+        <member name="M:VibeCast.DownloadOffer.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.String,System.String}},VibeCast.DownloadNow)">
+            <summary>What the plugin that downloads can do about a title now. Since version 32.</summary>
+            <param name="Key">The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</param>
+            <param name="Options">Such as "Upgrade to 4K". Empty when there is nothing to do.</param>
+            <param name="Now">It is on its way already.</param>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Key">
+            <summary>The same as <see cref="P:VibeCast.DownloadNow.Key"/> of its download.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Options">
+            <summary>Such as "Upgrade to 4K". Empty when there is nothing to do.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadOffer.Now">
+            <summary>It is on its way already.</summary>
+        </member>
+        <member name="T:VibeCast.DownloadNow">
+            <summary>A download that runs, or was finished lately. Since version 32.</summary>
+            <param name="Pick">Its page.</param>
+            <param name="Part">From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</param>
+            <param name="Text">In words for the screen, such as "Downloading 42%".</param>
+            <param name="Done">It is in the library.</param>
+        </member>
+        <member name="M:VibeCast.DownloadNow.#ctor(System.String,VibeCast.Pick,System.Nullable{System.Double},System.String,System.Boolean)">
+            <summary>A download that runs, or was finished lately. Since version 32.</summary>
+            <param name="Pick">Its page.</param>
+            <param name="Part">From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</param>
+            <param name="Text">In words for the screen, such as "Downloading 42%".</param>
+            <param name="Done">It is in the library.</param>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Pick">
+            <summary>Its page.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Part">
+            <summary>From 0 to 1. Null while there is nothing to measure, such as while it looks for a copy.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Text">
+            <summary>In words for the screen, such as "Downloading 42%".</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Done">
+            <summary>It is in the library.</summary>
+        </member>
+        <member name="P:VibeCast.DownloadNow.Detail">
+            <summary>More of it, such as how long it takes and the quality. Empty when nothing is known.</summary>
+        </member>
         <member name="T:VibeCast.PickWish">
             <summary>What somebody is in the mood for. What is not set does not matter. Since version 29.</summary>
         </member>
@@ -1145,6 +1213,24 @@
         </member>
         <member name="M:VibeCast.IGuide.Choose(System.String,System.String)">
             <summary>Picks one of the <see cref="P:VibeCast.PlayerInfo.Choices"/>, for what is on now. Says what is wrong, or null. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)">
+            <summary>All films or series of their own library that fit, the newest first. Throws when the library does not answer. Since version 32.</summary>
+        </member>
+        <member name="P:VibeCast.IGuide.Downloader">
+            <summary>The name of the plugin that downloads, such as "Reelhound", when it is connected. Since version 32.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Offers(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>What can be downloaded for a film or series, asked now. Null when it isn't one that the plugin knows. Since version 32.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Download(VibeCast.Pick,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Does one of the <see cref="P:VibeCast.DownloadOffer.Options"/>. It takes time and space, and an upgrade can take the place of the copy that is there, so only do it once the
+            person has said yes to exactly this. Says what is wrong, or null. Since version 32.
+            </summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Downloading(System.Threading.CancellationToken)">
+            <summary>Everything on its way, and what came lately. Since version 32.</summary>
         </member>
         <member name="P:VibeCast.IGuide.HasQueue">
             <summary>There is a party with a queue that the person may add to.</summary>

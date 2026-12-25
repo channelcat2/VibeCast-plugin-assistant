@@ -32,6 +32,7 @@ internal sealed class TalkScreen : Screen
     private string? _refused;
     private Trouble? _trouble;
     private bool _busy, _moved;
+    public bool Thinks => _busy;
     private int _at = -1; // The row in focus, or -1 for the buttons.
     private double _settled;
 
@@ -61,13 +62,14 @@ internal sealed class TalkScreen : Screen
         Children.Add(_plan);
         // What it does is only said when it takes a while, or the line would flicker.
         _wait.Tick += (_, _) => { _wait.Stop(); Say(_next); };
+        _follow.Tick += (_, _) => Look();
         _column.SizeChanged += (_, _) => Settle();
         Loaded += (_, _) => Settle();
     }
 
     public override void OnShown() => Settle();
     public override void SetActive(bool active) { }
-    public override void Close() { _gone.Cancel(); _wait.Stop(); }
+    public override void Close() { _gone.Cancel(); _wait.Stop(); _follow.Stop(); }
 
     // ---- What comes ----
 
@@ -126,12 +128,66 @@ internal sealed class TalkScreen : Screen
             var row = new CardRow(s, _wide - 2 * Side, _host.UiScale, _gone.Token) { Margin = new(0, 30, 0, 0) };
             var at = _rows.Count;
             row.Hovered += () => Focus(at);
-            row.Clicked += () => _plugin.Choose(row.Pick, row.Starts);
+            row.Clicked += () => Pick(row);
             _rows.Add(row);
             _turn!.Children.Add(row);
-            if (!_moved && _at < 0) { Focus(at); _moved = true; }
+            if (s.Batch is { } b) { if (b.Started) Follow(); }
+            // For downloads the button to start them is what comes next.
+            if (!_moved && _at < 0 && s.Batch is not { Started: false }) { Focus(at); _moved = true; }
         }
         _shelves.Clear();
+        if (Offered is not null && !_busy) { Chips(); if (_at < 0) _chips.Focus(0); }
+    }
+
+    // ---- Downloads ----
+
+    /// <summary>What waits for a yes: only in the last answer.</summary>
+    public CardRow? Offered => _rows.LastOrDefault(r => r.Parent == _turn && r.Batch is { Started: false });
+    private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromSeconds(4) };
+    private bool _asks;
+
+    private void Pick(CardRow row)
+    {
+        if (row.Batch is not { Started: false }) { _plugin.Choose(row.Pick, row.Starts); return; }
+        row.Turn();
+        Chips();
+    }
+
+    /// <summary>The person said yes to it, by button or by voice.</summary>
+    public async void StartOffered()
+    {
+        if (Offered is not { Batch: { Count: > 0 } b } row || Environment.TickCount64 - b.Since < 600) return;
+        b.Started = true;
+        Instead(b.Count == 1 ? "All right, this one is being asked for." : $"All right, these {b.Count} are being asked for.");
+        row.Refresh();
+        Chips();
+        await _plugin.StartAll(b, row.Refresh);
+        var wrong = b.Count - b.On;
+        Instead(b.On == 0 ? "That didn't work. Choose one of them to see why." : (b.On == 1 ? "It has started." : $"{b.On} have started.") + (wrong > 0 ? $" {wrong} couldn't be: choose {(wrong == 1 ? "it" : "one")} to see why." : "") + " You can close this, and ask me how your downloads are at any time.");
+        if (!_gone.IsCancellationRequested) Follow();
+    }
+
+    /// <summary>Other words in the place of the answer, which is over with what they did.</summary>
+    private void Instead(string text)
+    {
+        if (_turn is null || _words is not { } old || _turn.Children.IndexOf(old) is not (>= 0 and var at)) return;
+        _turn.Children.RemoveAt(at);
+        _words = new Words(37, 1360) { Margin = old.Margin };
+        _turn.Children.Insert(at, _words);
+        _words.Add(text);
+        _words.End();
+    }
+
+    /// <summary>Asks every few seconds how far they are, for as long as the page is open.</summary>
+    private void Follow() { if (!_follow.IsEnabled) { _follow.Start(); Look(); } }
+    private async void Look()
+    {
+        var rows = _rows.Where(r => r.Batch is { Goes: true }).ToList();
+        if (rows.Count == 0) { _follow.Stop(); return; }
+        if (_asks) return;
+        _asks = true;
+        if (await _plugin.Downloads(_gone.Token) is { } now && !_gone.IsCancellationRequested) foreach (var r in rows) { r.Batch!.Take(now); r.Refresh(); }
+        _asks = false;
     }
 
     public void Ended(Trouble? trouble)
@@ -166,6 +222,7 @@ internal sealed class TalkScreen : Screen
         if (_busy) Add("Stop", _plugin.StopAnswer);
         else
         {
+            if (Offered?.Batch is { Count: > 0 } b) { if (b.Since == 0) b.Since = Environment.TickCount64; Add(b.Button, StartOffered); }
             if (_trouble is { Settings: true }) Add("Open the settings", _plugin.ShowSettings);
             if (_trouble is not null) Add("Try again", _plugin.Again);
             if (_plugin.LimitReached(_trouble)) Add("Manage usage", () => ChatGptPlan.Browse(ChatGptPlan.Usage));
@@ -244,7 +301,7 @@ internal sealed class TalkScreen : Screen
                 else if (_rows[_at].Step(key == Nav.Left ? -1 : 1)) Sounds.Play(Cue.Move);
                 return true;
             case Nav.Select when _at < 0: return _chips.OnNav(key);
-            case Nav.Select: Sounds.Play(Cue.Select); _plugin.Choose(_rows[_at].Pick, _rows[_at].Starts); return true;
+            case Nav.Select: Sounds.Play(Cue.Select); Pick(_rows[_at]); return true;
             case Nav.PlayPause or Nav.Play when _at >= 0 && !_plugin.Talking: _ = _plugin.Does(_rows[_at].Pick, "play"); return true;
             case Nav.Menu when _at >= 0: _plugin.Menu(_rows[_at].Pick); return true;
             case Nav.Stop or Nav.Pause or Nav.PlayPause: if (_busy) _plugin.StopAnswer(); else _plugin.Hush(); return true;

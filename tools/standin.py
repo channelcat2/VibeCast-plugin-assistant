@@ -17,6 +17,10 @@ def plan(words, results):
     ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
+    if "upgrade all" in w:
+        return [("call", "prepare_downloads", {"person": "Somebody", "to": "4k"})] if not results else [("say", results[0][:300])]
+    if "downloads" in w:
+        return [("call", "downloads", {})] if not results else [("say", results[0][:300])]
     if "lamps" in w:
         return [("call", "open", {"find": "A Thousand Lanterns", "kind": "film", "how": "play", "asked": "play" in w, "say": "That's A Thousand Lanterns. Enjoy!"})] if not results else [("say", "A Thousand Lanterns isn't here, I'm afraid.")]
     if "take me back" in w:

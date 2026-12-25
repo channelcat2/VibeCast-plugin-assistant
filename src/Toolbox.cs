@@ -8,13 +8,15 @@ internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)
 {
     /// <summary>OK starts one, also a film, whose page it would open otherwise.</summary>
     public bool Starts { get; init; }
+    /// <summary>These are downloads: offered and not begun, or on their way.</summary>
+    public Batch? Batch { get; init; }
 }
 
 /// <summary>What it may see of the person. Each is a switch of theirs.</summary>
 internal readonly record struct Sight(bool History, bool Screen);
 
 /// <summary>
-/// Everything the assistant can do in VibeCast: look things up, show them, open one, and use the player of what is on. It can't buy, delete, change a setting or write to anybody,
+/// Everything the assistant can do in VibeCast: look things up, show them, open one, use the player of what is on, and put downloads in front of the person, who alone can start them. It can't buy, delete, change a setting or write to anybody,
 /// whatever a text from the internet tells it. Only what one of these has found can be shown or opened, so every suggestion is real.
 /// </summary>
 internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
@@ -33,7 +35,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player";
+    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads";
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
     public Func<TimeSpan, Task<string?>>? Move { get; set; }
     /// <summary>Something about the player was changed, which they want to see.</summary>
@@ -78,6 +80,20 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Go, "Goes to a place in what is on and lets it play from there. Only when they ask to go, skip or be shown something. This ends your turn.",
                 Shape(["say"], ("say", A("string", "One short sentence that is shown before it plays on, such as the answer to their question. No spoilers.")), ("at", A("string", "The time as h:mm:ss, a few seconds before the scene begins.")),
                     ("by_seconds", A("integer", "Instead of at: so many seconds on from here, or back when it is negative.")), ("back", A("boolean", "Instead of at: to where they were before you went somewhere.")))),
+            new(Library, "Lists films or series of the person's own library, with the quality and size of the best copy of each film. For questions such as \"which of my films aren't in 4K\" or \"what do I have with Tom Hanks\". To upgrade or download something, call prepare_downloads right away instead.",
+                Shape([], ("person", A("string", "Full name of somebody who plays in it or directed it.")), ("genre", One("One genre.", genres)), ("from_year", A("integer", "")), ("to_year", A("integer", "")), ("series", A("boolean", "Series instead of films.")), ("below_4k", A("boolean", "Only films they don't have in 4K.")))),
+            new(Prepare, "Gets downloads ready: better copies of what is in their library, new films and series, or missing episodes. It looks up what can be had for each title and shows them with a button. Nothing starts until the person presses that; you can't start it, so never say that it has started. "
+                + "Say which titles in one step: all of their own films that fit (person, genre, years), or titles by find, or ids. \"Upgrade all the Clint Eastwood movies to 4K\" is person Clint Eastwood with to 4k. This ends your turn, for the row says how many there are.",
+                Shape(["to"], ("to", One("4k. remux is the largest copy, only when they ask for it. 1080p. best is the best usual copy, when they name no quality. download is for something they don't have yet. missing is for missing episodes.", Batch.Wishes)),
+                    ("person", A("string", "All of their films with this person, by the full name.")), ("genre", One("All of their films of this genre.", genres)), ("from_year", A("integer", "")), ("to_year", A("integer", "")), ("whole_library", A("boolean", "All of their films, when they ask for that.")), ("series", A("boolean", "Series instead of films.")),
+                    ("titles", new JsonObject
+                    {
+                        ["type"] = "array", ["description"] = "Instead of person, genre or years: these titles.", ["items"] = new JsonObject
+                        {
+                            ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["find"] = A("string", "Instead of id: the exact title."), ["kind"] = One("With find.", ["film", "series"]), ["year"] = A("integer", "With find.") },
+                        },
+                    }))),
+            new(Coming, "Shows what is being downloaded now and what came lately, with covers and progress that goes on by itself.", Shape([])),
             new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Name each by the id that a tool returned, or by its exact title in find: VibeCast looks it up and leaves out what isn't there, so you don't have to call find first. That is much quicker, so do it for all titles you know. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. " + (says ? "Your answer goes into say of the first one: this ends your turn." : "Write your answer before you call it: this ends your turn."),
                 Shape(["title", "picks"], [.. says ? new[] { ("say", A("string", "Your answer, one to three sentences, in the first row only. It is shown over the rows and may be read aloud.")) } : [], ("title", A("string", "Two to five words over the row.")),
                     ("picks", new JsonObject
@@ -99,7 +115,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     {
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => "Opening it",
-        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", _ => "Working on it",
+        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", _ => "Working on it",
     };
 
     /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
@@ -180,6 +196,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         Result No(string text) => new(w.Id, w.Name, text, true);
         var o = w.Input;
         if (o.ContainsKey(Unreadable)) return No("The input was not valid JSON. Call it again.");
+        int? Whole(string name) => o.Number(name) is { } n and > 0 and < 10000 ? (int)n : null;
+        OwnedWish Owned() => new() { Series = o.Flag("series") == true, Person = o.Text("person")?.Trim() is { Length: > 1 and < 100 } person ? person : null, Genre = o.Text("genre"), FromYear = Whole("from_year"), ToYear = Whole("to_year"), Below4K = o.Flag("below_4k") == true };
         int Most(int usual) => (int)Math.Clamp(o.Number("most") ?? usual, 1, 30);
         PickKind? Kind() => Enum.TryParse<PickKind>(o.Text("kind"), true, out var k) ? k : null;
         try
@@ -192,7 +210,6 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 case Suggest:
                     if (o.Text("genre") is { } g && !guide.Genres.Contains(g, StringComparer.OrdinalIgnoreCase)) return No($"There is no genre {g}.");
                     double Part(string name) => Math.Clamp(o.Number(name) ?? 0, -1, 1);
-                    int? Whole(string name) => o.Number(name) is { } n and > 0 and < 10000 ? (int)n : null;
                     return Say(List(await guide.Suggest(new PickWish
                     {
                         Kind = Kind(), Genre = o.Text("genre"), Light = Part("light"), Tense = Part("tense"), Think = Part("think"), Hidden = Part("hidden"), MostMinutes = Whole("most_minutes"), FromYear = Whole("from_year"), ToYear = Whole("to_year"),
@@ -258,6 +275,18 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         ["about_said"] = o.Text("said") is null or "none" ? null : said.Length == 0 ? "There are no lines: this has no subtitles that can be read, or none were on until now."
                             : story.Whole ? "From its subtitles." : "Only the lines that were on the screen while its subtitles were on. Some of it may be missing.",
                     }.ToJsonString());
+                case Library:
+                    return Say(List(await guide.Owned(Owned(), ct)));
+                case Prepare:
+                    return await Offer(w, Owned(), ct);
+                case Coming:
+                    if (guide.Downloader is null) return Say(NoDownloader);
+                    var coming = await guide.Downloading(ct);
+                    if (coming.Count == 0) return Say("Nothing is being downloaded, and nothing came lately.");
+                    var on = coming.Count(d => !d.Done);
+                    Shows?.Invoke(new(on == 0 ? "Came lately" : on == 1 ? "1 download" : $"{on} downloads", [.. coming.Take(Batch.Most).Select(d => (d.Pick, ""))]) { Batch = new([.. coming.Take(Batch.Most).Select(d => new Batch.Entry(d.Pick, "", "", d.Key) { Now = d })]) { Started = true } });
+                    foreach (var d in coming) _found[d.Pick.Id] = d.Pick;
+                    return Say("They see these with covers and progress: " + string.Join("; ", coming.Take(40).Select(d => $"{Short(d.Pick.Title, 80)}: {d.Text}{(d.Detail.Length > 0 ? ", " + d.Detail : "")}"))) with { Ends = true };
                 case Show:
                     var picks = new List<(Pick, string)>();
                     var lost = new List<string>();
@@ -286,23 +315,95 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return No("That can't be reached right now."); }
     }
 
+    private const string NoDownloader = "Nothing that downloads is connected to VibeCast. The Reelhound plugin does that: it is under Settings, Plugins. Say so in one sentence.";
+
+    /// <summary>Looks up what can be downloaded for each, and puts it in front of the person. Starts nothing.</summary>
+    private async Task<Result> Offer(Wants w, OwnedWish own, CancellationToken ct)
+    {
+        Result Say(string text) => new(w.Id, w.Name, text);
+        if (guide.Downloader is not { } name) return Say(NoDownloader);
+        if (w.Input.Text("to") is not { } wish || !Batch.Wishes.Contains(wish)) return new(w.Id, w.Name, $"to has to be one of {string.Join(", ", Batch.Wishes)}.", true);
+        var until = Environment.TickCount64 + (long)Checks.TotalMilliseconds;
+        var (lost, picks) = (new List<string>(), new List<Pick>());
+        if (w.Input["titles"] is JsonArray { Count: > 0 } titles)
+        {
+            var entries = titles.OfType<JsonObject>().Take(Batch.Most).ToList();
+            foreach (var (e, meant) in entries.Zip(await Task.WhenAll(entries.Select(e => Meant(e, ct)))))
+                if (meant.Count > 0) picks.Add(meant[0]); else lost.Add(Short(e.Text("find") ?? e.Text("id"), 80) ?? "?");
+        }
+        else if (own is { Person: null, Genre: null, FromYear: null, ToYear: null } && w.Input.Flag("whole_library") != true) return new(w.Id, w.Name, "Say which titles: person, genre, years or titles.", true);
+        else picks.AddRange(await guide.Owned(own with { Below4K = false }, ct));
+        picks = [.. picks.Where(p => p.Kind is PickKind.Film or PickKind.Series).DistinctBy(p => p.Id)];
+        foreach (var p in picks) _found[p.Id] = p;
+        if (picks.Count == 0) return Say(own.Person is { } who ? $"Their library has nothing with {who} under exactly this name. If you know films with them, call it again with titles." : "None of these are in their library or in the catalogue.");
+
+        var fine = wish is Batch.K4 or Batch.Best ? picks.Where(p => p.Quality == "4K").ToList() : [];
+        var open = picks.Except(fine).ToList();
+        var offers = new DownloadOffer?[open.Count];
+        var (asked, wrong, gate) = (new bool[open.Count], "", new SemaphoreSlim(6));
+        using var late = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        late.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(500, until - Environment.TickCount64)));
+        await Task.WhenAll(open.Take(3 * Batch.Most).Select(async (p, i) =>
+        {
+            try
+            {
+                await gate.WaitAsync(late.Token);
+                try { offers[i] = await guide.Offers(p, late.Token).WaitAsync(late.Token); asked[i] = true; }
+                finally { gate.Release(); }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            catch (System.Net.Http.HttpRequestException e) { wrong = e.Message; }
+        }));
+        ct.ThrowIfCancellationRequested();
+
+        var (batch, coming, none) = (new List<Batch.Entry>(), new List<Batch.Entry>(), 0);
+        for (var i = 0; i < open.Count; i++)
+        {
+            if (!asked[i]) continue;
+            if (offers[i] is { Now: { Done: false } now, Key: var key }) coming.Add(new(open[i], "", "", key) { Now = now });
+            else if (offers[i] is { } offer && Batch.Fits(offer.Options, wish) is { } option) batch.Add(new(open[i], option.Id, option.Label, offer.Key));
+            else none++;
+        }
+        var (missed, more) = (asked.Count(a => !a), Math.Max(0, batch.Count - Batch.Most));
+        batch = [.. batch.Take(Batch.Most)];
+        List<string> rest = [];
+        if (fine.Count > 0) rest.Add($"{fine.Count} already in 4K");
+        if (none > 0) rest.Add($"{none} without such a copy on offer");
+        if (more > 0) rest.Add($"{more} more for the next time");
+        if (missed > 0) rest.Add($"{missed} that {name} didn't answer for");
+        if (coming.Count > 0) Shows?.Invoke(new(coming.Count == 1 ? "Already on its way" : "Already on their way", [.. coming.Take(Batch.Most).Select(e => (e.Pick, ""))]) { Batch = new([.. coming.Take(Batch.Most)]) { Started = true } });
+        var also = (rest.Count > 0 ? $" Besides: {string.Join(", ", rest)}." : "") + (lost.Count > 0 ? $" Not found: {string.Join("; ", lost)}." : "") + (wrong.Length > 0 ? $" {name} says: {wrong}" : "");
+        if (batch.Count == 0) return Say((coming.Count > 0 ? $"{coming.Count} are on their way already, and are shown." : "Nothing can be offered.") + also + " Tell them in a sentence or two.");
+        var offered = new Batch(batch) { Rest = string.Join("  ·  ", rest) };
+        Says?.Invoke($"{(batch.Count == 1 ? "This one is" : $"These {batch.Count} are")} ready to start. {(batch.Count == 1 ? "Press the button, or say yes." : "Leave out what you don't want, then press the button or say yes.")}");
+        Shows?.Invoke(new(offered.Button, [.. batch.Select(e => (e.Pick, ""))]) { Batch = offered });
+        return Say($"The person sees {batch.Count} titles with a button that says “{offered.Button}”. Nothing has started. Titles: {string.Join("; ", batch.Select(e => Short(e.Pick.Title, 80)))}.{also}") with { Ends = lost.Count == 0 && wrong.Length == 0 };
+    }
+    /// <summary>For so long it asks what can be had. What has not answered by then is left out and counted.</summary>
+    internal TimeSpan Checks { get; init; } = TimeSpan.FromSeconds(15);
+
     /// <summary>What was found, as it is told to the service. What it says of the person goes along only when they allow that.</summary>
     private string List(IReadOnlyList<Pick> picks)
     {
         if (picks.Count == 0) return "Nothing was found.";
         var all = new JsonArray();
         var history = sight().History;
-        foreach (var p in picks)
+        // Of a whole library only the titles go along, and not all of a very large one.
+        var brief = picks.Count > 40;
+        foreach (var p in picks) _found[p.Id] = p;
+        if (picks.Count > 400) all.Add(new JsonObject { ["note"] = $"The first 400 of {picks.Count}." });
+        foreach (var p in picks.Take(400))
         {
-            _found[p.Id] = p;
             var o = new JsonObject { ["id"] = p.Id, ["kind"] = p.Kind.ToString().ToLowerInvariant(), ["title"] = Short(p.Title, 120) };
             if (p.Year is { } year) o["year"] = year;
             if (p.Detail.Length > 0) o["detail"] = Short(p.Detail, 100);
             if (p.Where.Length > 0) o["where"] = p.Where;
+            if (p.Quality.Length > 0) o["quality"] = p.Quality;
+            if (p.Bytes > 0) o["size"] = Batch.Size(p.Bytes);
             if (p.Minutes > 0) o["minutes"] = p.Minutes;
             if (p.Rating is { } rating) o["rating"] = Math.Round(rating, 1);
-            if (p.Genres.Count > 0) o["genres"] = string.Join(", ", p.Genres.Take(4));
-            if (p.About.Length > 0) o["about"] = Short(p.About, 180);
+            if (p.Genres.Count > 0 && !brief) o["genres"] = string.Join(", ", p.Genres.Take(4));
+            if (p.About.Length > 0 && !brief) o["about"] = Short(p.About, 180);
             if (history && p.SeenDays is { } days) o["watched_days_ago"] = days;
             if (history && p.Progress is { } done) o["percent_watched"] = (int)Math.Round(done * 100);
             all.Add(o);

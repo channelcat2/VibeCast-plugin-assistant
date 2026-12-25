@@ -10,7 +10,7 @@ When what you want comes down to one thing, such as "play that film with the vol
 
 ## What it can do, and what it can't
 
-The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, open or queue one of them, and use the player of what is on: find a scene, go there and back, and choose the quality, subtitles, sound or speed. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can't buy, delete, change any other setting or write to anybody, whatever a website tells it.
+The service gets a few tools, all in `src/Toolbox.cs`: look for titles, videos and games, suggest films for a mood, show a row of cards, open or queue one of them, and use the player of what is on: find a scene, go there and back, and choose the quality, subtitles, sound or speed. Only what one of the tools has found can be shown or opened, so a suggestion is never invented. It can also look through the library and get downloads ready for a plugin such as Reelhound, but only the person can start them, with a button or a plain yes that is recognised on the PC. It can't buy, delete, change any other setting or write to anybody, whatever a website tells it.
 
 Answers are read aloud with a natural voice that is made on the PC. Its files (350 MB) are downloaded once, from Hugging Face, the first time they are needed.
 
@@ -27,6 +27,7 @@ What was watched and what is on the screen are only sent after the person has tu
 | --- | --- |
 | `src/Talk.cs` | One conversation: asks, runs the tools, asks again |
 | `src/Minds` | How each service wants to be asked |
+| `src/Batch.cs` | Downloads that are offered together, and how far they are |
 | `src/Wording.cs` | What is a wish, and what stays a search |
 | `src/Screens` | What one sees |
 

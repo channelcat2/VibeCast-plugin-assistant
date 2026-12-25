@@ -13,6 +13,9 @@ internal sealed class CardRow : Canvas
 {
     private const double Grown = 1.04, High = 236, Gap = 24, Top = 44, Round = 12, Line = Top + High + 14;
     public const double Tall = Line + 62 + 44;
+    private readonly TextBlock _title;
+    private readonly List<State> _states = [];
+    public Batch? Batch => _shelf.Batch;
     private readonly Shelf _shelf;
     private readonly double _wide;
     private readonly Canvas _track = new();
@@ -34,7 +37,8 @@ internal sealed class CardRow : Canvas
     {
         (_shelf, _wide, Width, Height) = (shelf, wide, wide, Tall);
         _gone = CancellationTokenSource.CreateLinkedTokenSource(gone);
-        Children.Add(Ui.Label(shelf.Title, 24, bold: true));
+        Children.Add(_title = Ui.Label(shelf.Title, 24, bold: true, maxWidth: wide));
+        _title.TextWrapping = TextWrapping.NoWrap;
         _track.RenderTransform = _slide;
         SetTop(_track, Top);
         Children.Add(_track);
@@ -47,10 +51,11 @@ internal sealed class CardRow : Canvas
             var w = p.Wide ? High * 16 / 9 : p.Kind == PickKind.Game ? High * 0.86 : High * 2 / 3;
             var size = new ScaleTransform(1, 1, w / 2, High / 2);
             var card = Card(p, w, scale, i);
+            if (shelf.Batch is not null) { var s = new State(w); _states.Add(s); card.Children.Add(s); }
             card.RenderTransform = size;
             SetLeft(card, x);
             _track.Children.Add(card);
-            var (name, sub) = (Ui.Label(p.Title, 20, maxWidth: w), Ui.Label(Under(p), 17, Ui.Dim, maxWidth: w));
+            var (name, sub) = (Ui.Label(p.Title, 20, maxWidth: w), Ui.Label(shelf.Batch is null ? Under(p) : string.Join("  ·  ", new[] { p.Quality, Batch.Size(p.Bytes), p.Quality.Length == 0 ? p.Year?.ToString() : null }.Where(s => !string.IsNullOrEmpty(s))), 17, Ui.Dim, maxWidth: w));
             foreach (var t in new[] { name, sub }) (t.TextWrapping, t.Width) = (TextWrapping.NoWrap, w);
             SetLeft(name, x); SetTop(name, High + 12);
             SetLeft(sub, x); SetTop(sub, High + 38);
@@ -58,7 +63,7 @@ internal sealed class CardRow : Canvas
             _track.Children.Add(sub);
             _cards.Add((x, w, card, size));
             // One after the other they come up from below.
-            var (at, rise) = (i, new TranslateTransform(0, 46));
+            var (at, rise) = (Math.Min(i, 12), new TranslateTransform(0, 46));
             foreach (var e in new FrameworkElement[] { card, name, sub })
             {
                 e.Opacity = 0;
@@ -73,7 +78,38 @@ internal sealed class CardRow : Canvas
         (_why.TextWrapping, _why.Opacity) = (TextWrapping.NoWrap, 0);
         SetTop(_why, Line + 60);
         Children.Add(_why);
+        Refresh();
         Unloaded += (_, _) => _gone.Cancel();
+    }
+
+    /// <summary>Shows where the downloads stand now.</summary>
+    public void Refresh()
+    {
+        if (Batch is not { } b) return;
+        _title.Inlines.Clear();
+        _title.Inlines.Add(b.Started && b.All.All(e => e.Label.Length == 0) ? _shelf.Title : b.Title);
+        if (!b.Started && string.Join("  ·  ", new[] { b.Rest, b.Note }.Where(s => s.Length > 0)) is { Length: > 0 } more) _title.Inlines.Add(new System.Windows.Documents.Run("     " + more) { Foreground = Ui.Dim, FontSize = 19, FontWeight = FontWeights.Normal });
+        for (var i = 0; i < _states.Count; i++) _states[i].Show(b, b.All[i]);
+        Explain();
+    }
+
+    /// <summary>In or out of what will be started.</summary>
+    public void Turn() { if (Batch is not { Started: false } b) return; b.All[Index].Taken ^= true; Refresh(); }
+
+    private string Why()
+    {
+        if (Batch is not { } b) return _shelf.Picks[Index].Why;
+        var e = b.All[Index];
+        if (!b.Started) return $"{e.Label}.{(e.Pick.Quality.Length > 0 ? $"  Now {string.Join(", ", new[] { e.Pick.Quality, Batch.Size(e.Pick.Bytes) }.Where(s => s.Length > 0))}." : "")}  OK {(e.Taken ? "leaves it out" : "takes it in again")}.";
+        return e.Wrong ?? (e.Now is { } n ? n.Text + (n.Detail.Length > 0 ? "  ·  " + n.Detail : "") : e.Taken ? "Asked for" : "Left out");
+    }
+
+    private void Explain()
+    {
+        _why.Inlines.Clear();
+        var (why, where) = (Why(), Batch is null ? Pick.Where : "");
+        _why.Inlines.Add(why);
+        if (where.Length > 0) _why.Inlines.Add(new System.Windows.Documents.Run((why.Length > 0 ? "   " : "") + where) { Foreground = Ui.Accent });
     }
 
     private static string Under(Pick p) => string.Join("  ·  ", new[]
@@ -117,7 +153,7 @@ internal sealed class CardRow : Canvas
         if (brush.CanFreeze) brush.Freeze();
         RenderOptions.SetBitmapScalingMode(card, BitmapScalingMode.HighQuality);
         var r = new Rectangle { RadiusX = Round, RadiusY = Round, Fill = brush, Opacity = 0 };
-        card.Children.Add(r);
+        card.Children.Insert(card.Children.OfType<State>().FirstOrDefault() is { } state ? card.Children.IndexOf(state) : card.Children.Count, r);
         Ui.Animate(r, OpacityProperty, 1, 340);
         Ui.Animate(name, OpacityProperty, 0, 200);
         if (whole) Ui.Animate(card.Children[0], OpacityProperty, 0, 340); // A box of another shape stands by itself.
@@ -153,11 +189,7 @@ internal sealed class CardRow : Canvas
         if (glides && _lit) { Ui.Animate(_lightAt, TranslateTransform.XProperty, left, 180); Ui.Animate(_light, WidthProperty, wide, 180, _light.ActualWidth); }
         else { _lightAt.BeginAnimation(TranslateTransform.XProperty, null); _light.BeginAnimation(WidthProperty, null); (_lightAt.X, _light.Width) = (left, wide); }
         _lit = _active;
-        var p2 = Pick;
-        _why.Inlines.Clear();
-        var why = _shelf.Picks[Index].Why;
-        _why.Inlines.Add(why);
-        if (p2.Where.Length > 0) _why.Inlines.Add(new System.Windows.Documents.Run((why.Length > 0 ? "   " : "") + p2.Where) { Foreground = Ui.Accent });
+        Explain();
         Ui.Animate(_why, OpacityProperty, _active ? 1 : 0, 220, _active ? 0.2 : null);
     }
 }

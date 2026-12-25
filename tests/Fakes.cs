@@ -32,6 +32,18 @@ internal sealed class FakeGuide : IGuide
     public Task<(bool Whole, IReadOnlyList<(TimeSpan At, string Text)> Lines)> Script(CancellationToken ct = default) => Task.FromResult(Words);
     public Task<string?> Seek(TimeSpan at, bool plays) { Asked.Add($"seek {at} {plays}"); return Task.FromResult<string?>(null); }
     public Task<string?> Choose(string name, string option) { Asked.Add($"choose {name} {option}"); return Task.FromResult(Plays!.Choices.Any(c => c.Name == name && c.Options.Contains(option)) ? null : "There is no such choice now."); }
+    public List<Pick> Library { get; } = [];
+    public Task<IReadOnlyList<Pick>> Owned(OwnedWish wish, CancellationToken ct = default) { Asked.Add($"owned {wish.Person} {wish.Genre} {wish.FromYear}"); return Task.FromResult<IReadOnlyList<Pick>>(Library); }
+    public string? Downloader { get; set; } = "Reelhound";
+    public Dictionary<string, DownloadOffer?> Offered { get; } = [];
+    public async Task<DownloadOffer?> Offers(Pick pick, CancellationToken ct = default)
+    {
+        if (pick.Title == "Slow") await Task.Delay(Timeout.Infinite, ct);
+        return Offered.GetValueOrDefault(pick.Id);
+    }
+    public Task<string?> Download(Pick pick, string option, CancellationToken ct = default) { Asked.Add($"download {pick.Id} {option}"); return Task.FromResult<string?>(null); }
+    public List<DownloadNow> Coming { get; } = [];
+    public Task<IReadOnlyList<DownloadNow>> Downloading(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DownloadNow>>(Coming);
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);

@@ -8,7 +8,7 @@ public class WordingTests
     [Theory]
     [InlineData("give me a christmas vibe"), InlineData("something funny for tonight"), InlineData("what should we watch"), InlineData("who plays the detective in this"), InlineData("I'm in the mood for a western")]
     [InlineData("who is that"), InlineData("what did they just say"), InlineData("what happened so far"), InlineData("where do I know this actor from"), InlineData("recommend a game for two"), InlineData("hey Claude, inception"), InlineData("ask gemini for a quiet film"), InlineData("a film about a heist that goes wrong in the snow with twins")]
-    [InlineData("skip to the part where they find the boat"), InlineData("take me back to where I was"), InlineData("show me the scene with the shark"), InlineData("check the quality"), InlineData("make the picture better quality"), InlineData("go back five minutes"), InlineData("turn on subtitles"), InlineData("is this 4k"), InlineData("play that film with the volleyball"), InlineData("put on rain sounds"), InlineData("jump to the storm")]
+    [InlineData("skip to the part where they find the boat"), InlineData("take me back to where I was"), InlineData("show me the scene with the shark"), InlineData("check the quality"), InlineData("make the picture better quality"), InlineData("go back five minutes"), InlineData("turn on subtitles"), InlineData("is this 4k"), InlineData("how are my downloads"), InlineData("show my downloads"), InlineData("upgrade all the clint eastwood movies in plex to 4k"), InlineData("download the newest dune"), InlineData("play that film with the volleyball"), InlineData("put on rain sounds"), InlineData("jump to the storm")]
     public void AWishGoesToTheAssistant(string heard) => Assert.True(Wording.IsWish(heard));
 
     [Theory]
@@ -45,4 +45,7 @@ public class WordingTests
         Assert.DoesNotContain(Screens.Ideas.For(new(2026, 7, 4, 9, 0, 0)), i => i.Contains("christmas"));
         for (var h = 0; h < 24; h++) Assert.Equal(6, Screens.Ideas.For(new(2026, 3, 3, h, 0, 0)).Count);
     }
+
+    [Theory, InlineData("Yes", true), InlineData("yes, please.", true), InlineData("Do it!", true), InlineData("start them all", true), InlineData("upgrade them", true), InlineData("yes but not the last one", false), InlineData("yesterday", false), InlineData("no", false), InlineData("don't start them", false)]
+    public void OnlyAPlainYesIsOne(string heard, bool yes) => Assert.Equal(yes, Wording.IsYes(heard));
 }

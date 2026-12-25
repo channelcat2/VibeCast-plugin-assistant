@@ -114,6 +114,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal async void Ask(string words, string note = "", byte[]? sound = null)
     {
         Hush();
+        // Their own yes is recognised here. The one who answers could not start anything.
+        if (_page is { Thinks: false, Offered: not null } asks && Wording.IsYes(words)) { Used(); asks.StartOffered(); return; }
         if (UsesNatural) Natural.Warm();
         Stay();
         _leaves = false;
@@ -271,6 +273,32 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal void TrySpeech() { Hush(); Speak("This is how I sound. What are you in the mood for?"); }
 
     // ---- What the page does ----
+
+    /// <summary>Asks for all that the person said yes to, a few at a time.</summary>
+    internal async Task StartAll(Batch batch, Action changed)
+    {
+        using var gate = new SemaphoreSlim(3);
+        await Task.WhenAll(batch.All.Where(e => e.Taken).Select(async e =>
+        {
+            await gate.WaitAsync();
+            // Also when the page is closed meanwhile: they said yes to all of it.
+            try { e.Wrong = await _host.Guide.Download(e.Pick, e.Option); }
+            catch (Exception x) when (x is System.Net.Http.HttpRequestException or OperationCanceledException or TimeoutException or System.IO.IOException) { e.Wrong = "It didn't answer. Look at the downloads before you try again."; }
+            finally { gate.Release(); }
+            changed();
+        }));
+        var (taken, wrong) = (batch.All.Where(e => e.Taken).ToList(), batch.All.Count(e => e.Wrong is not null));
+        _did.Add($"pressed the button, which started {taken.Count - wrong} downloads{(wrong > 0 ? $", while {wrong} could not be started" : "")}");
+        _host.Log($"{taken.Count} downloads asked for, {wrong} not started");
+        if (_page is null) _host.Tell("Assistant", wrong == 0 ? $"{taken.Count} downloads were started." : $"{taken.Count - wrong} downloads were started, and {wrong} could not be.", MenuIcons.Update);
+    }
+
+    /// <summary>Null when that can't be told right now.</summary>
+    internal async Task<IReadOnlyList<DownloadNow>?> Downloads(CancellationToken ct)
+    {
+        try { return await _host.Guide.Downloading(ct).WaitAsync(TimeSpan.FromSeconds(20), ct); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or TimeoutException or System.IO.IOException) { return null; }
+    }
 
     /// <summary>A button was pressed, so the page stays until they close it.</summary>
     internal void Used() { _last = DateTime.UtcNow; Stay(); }
