@@ -375,9 +375,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         var also = (rest.Count > 0 ? $" Besides: {string.Join(", ", rest)}." : "") + (lost.Count > 0 ? $" Not found: {string.Join("; ", lost)}." : "") + (wrong.Length > 0 ? $" {name} says: {wrong}" : "");
         if (batch.Count == 0) return Say((coming.Count > 0 ? $"{coming.Count} are on their way already, and are shown." : "Nothing can be offered.") + also + " Tell them in a sentence or two.");
         var offered = new Batch(batch) { Rest = string.Join("  ·  ", rest) };
-        Says?.Invoke($"{(batch.Count == 1 ? "This one is" : $"These {batch.Count} are")} ready to start. {(batch.Count == 1 ? "Press the button, or say yes." : "Leave out what you don't want, then press the button or say yes.")}");
+        Says?.Invoke($"{(batch.Count == 1 ? "This one is" : $"These {batch.Count} are")} ready to start. {(offered.Replaces is { Length: > 0 } gone ? gone + " " : "")}{(batch.Count == 1 ? "Press the button, or say yes." : "Leave out what you don't want, then press the button or say yes.")}");
         Shows?.Invoke(new(offered.Button, [.. batch.Select(e => (e.Pick, ""))]) { Batch = offered });
-        return Say($"The person sees {batch.Count} titles with a button that says “{offered.Button}”. Nothing has started. Titles: {string.Join("; ", batch.Select(e => Short(e.Pick.Title, 80)))}.{also}") with { Ends = lost.Count == 0 && wrong.Length == 0 };
+        return Say($"The person sees {batch.Count} titles with a button that says “{offered.Button}”. Nothing has started. {offered.Replaces} Titles: {string.Join("; ", batch.Select(e => Short(e.Pick.Title, 80)))}.{also}") with { Ends = lost.Count == 0 && wrong.Length == 0 };
     }
     /// <summary>For so long it asks what can be had. What has not answered by then is left out and counted.</summary>
     internal TimeSpan Checks { get; init; } = TimeSpan.FromSeconds(15);

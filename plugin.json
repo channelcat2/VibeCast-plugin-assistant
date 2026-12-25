@@ -2,7 +2,7 @@
   "id": "assistant",
   "name": "Assistant",
   "description": "Say what you are in the mood for, and Claude, ChatGPT, Gemini or Grok finds something to watch, listen to or play in everything you have.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "api": 32,
   "assembly": "VibeCast.Assistant.dll",
   "requires": {},

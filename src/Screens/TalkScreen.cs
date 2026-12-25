@@ -163,7 +163,7 @@ internal sealed class TalkScreen : Screen
         Chips();
         await _plugin.StartAll(b, row.Refresh);
         var wrong = b.Count - b.On;
-        Instead(b.On == 0 ? "That didn't work. Choose one of them to see why." : (b.On == 1 ? "It has started." : $"{b.On} have started.") + (wrong > 0 ? $" {wrong} couldn't be: choose {(wrong == 1 ? "it" : "one")} to see why." : "") + " You can close this, and ask me how your downloads are at any time.");
+        Instead(b.On == 0 ? "That didn't work. Choose one of them to see why." : (b.On == 1 ? "It has started." : $"{b.On} have started.") + (wrong > 0 ? $" {wrong} couldn't be: choose {(wrong == 1 ? "it" : "one")} to see why." : "") + (b.Replaces is { Length: > 0 } gone ? " " + gone : "") + " You can close this, and ask me how your downloads are at any time.");
         if (!_gone.IsCancellationRequested) Follow();
     }
 

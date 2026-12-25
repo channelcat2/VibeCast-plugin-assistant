@@ -52,10 +52,19 @@ public class BatchTests
         Assert.Equal(["film:1", "film:3"], b.All.Select(e => e.Pick.Id));
         Assert.Equal("1 already in 4K  ·  1 without such a copy on offer", b.Rest);
         Assert.Contains("160 GB", b.Note);
+        Assert.Contains("Each old copy is deleted once its new one is in place.", _said.Single());
+        Assert.Contains("old copy is deleted", r.Text);
         b.All[0].Taken = false;
         Assert.Equal("Upgrade to 4K", b.Button);
+        Assert.Equal("The old copy is deleted once the new one is in place.", b.Replaces);
+        b.All[1].Wrong = "Not on offer"; // Not started, so nothing goes.
+        Assert.Equal("", b.Replaces);
         Assert.Single(_said);
     }
+
+    [Fact]
+    public void ADownloadOfSomethingNewDeletesNothing() =>
+        Assert.Equal("", new Batch([new(FakeGuide.Film(1), "movie-4k", "Download in 4K", "movie:1")]).Replaces);
 
     [Fact]
     public async Task WhatDoesNotAnswerInTimeIsLeftOut()

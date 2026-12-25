@@ -58,6 +58,15 @@ internal sealed class Batch(IReadOnlyList<Batch.Entry> all)
     public string Note => all.Any(e => e.Taken && e.Label.Contains("4K", StringComparison.Ordinal)) && Count is var n and > 0
         ? n == 1 ? "A film in 4K often takes 20 to 80 GB" : $"A film in 4K often takes 20 to 80 GB, so these may need up to {(n * 80 >= 1000 ? $"{n * 0.08:0.0} TB" : $"{n * 80} GB")}" : "";
 
+    /// <summary>
+    /// Said before they start it, and again when it has started, for a deleted copy doesn't come back. Radarr and Sonarr do it once the new copy is in place,
+    /// and one that never arrives deletes nothing.
+    /// </summary>
+    public string Replaces => all.Count(e => e.Taken && e.Wrong is null && e.Label.StartsWith("Upgrade", StringComparison.Ordinal)) switch
+    {
+        0 => "", 1 => "The old copy is deleted once the new one is in place.", _ => "Each old copy is deleted once its new one is in place.",
+    };
+
     public const string K4 = "4k", Remux = "remux", Hd = "1080p", Best = "best", Get = "download", Missing = "missing";
     public static readonly string[] Wishes = [K4, Remux, Hd, Best, Get, Missing];
 
