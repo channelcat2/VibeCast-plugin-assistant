@@ -28,7 +28,7 @@ public class ToolboxTests
     public async Task OnlyWhatWasFoundIsOpened()
     {
         var (box, opened) = (Box(), new List<string>());
-        box.Act = (p, how) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
+        box.Act = (p, how, _) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
         Assert.True((await box.Run(Want("open", """{"id":"film:1","how":"play","asked":true}"""), default)).Wrong);
         await box.Run(Want("find", """{"words":"film"}"""), default);
         Assert.False((await box.Run(Want("open", """{"id":"film:1","how":"play","asked":true}"""), default)).Wrong);
@@ -207,7 +207,7 @@ public class ToolboxTests
     public async Task AClearMatchIsStarted()
     {
         var (box, opened, shown, says) = (Box(), new List<string>(), new List<Shelf>(), new List<string>());
-        box.Act = (p, how) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
+        box.Act = (p, how, _) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
         box.Shows += shown.Add;
         box.Says += says.Add;
         await box.Run(Want("open", """{"find":"Film 1","kind":"film","how":"play","asked":false,"say":"That's Film 1."}"""), default);

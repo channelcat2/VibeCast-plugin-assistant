@@ -8,6 +8,8 @@ internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)
 {
     /// <summary>OK starts one, also a film, whose page it would open otherwise.</summary>
     public bool Starts { get; init; }
+    /// <summary>The part that some of them begin at, by their id.</summary>
+    public IReadOnlyDictionary<string, Place>? Places { get; init; }
     /// <summary>These are downloads: offered and not begun, or on their way.</summary>
     public Batch? Batch { get; init; }
 }
@@ -33,7 +35,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>It was asked for something that the person has turned off: "history" or "screen".</summary>
     public event Action<string>? Refused;
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
-    public Func<Pick, string, Task<string?>>? Act { get; set; }
+    public Func<Pick, string, Place?, Task<string?>>? Act { get; set; }
 
     public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads";
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
@@ -55,6 +57,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         };
         static JsonObject A(string type, string about) => new() { ["type"] = type, ["description"] = about };
         static JsonObject One(string about, IEnumerable<string> of) => new() { ["type"] = "string", ["description"] = about, ["enum"] = new JsonArray([.. of.Select(o => (JsonNode)o)]) };
+        static JsonObject Words() => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "To begin at a part of it: 3 to 8 words or short phrases that are most likely said there or name its chapter, in the language of the video. Rare ones are best." };
         return
         [
             new(Find, "Looks for something by name in everything VibeCast has: the person's own Plex library, the streaming services, YouTube and their games. "
@@ -100,12 +103,14 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     {
                         ["type"] = "array", ["items"] = new JsonObject
                         {
-                            ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["find"] = A("string", "Instead of id: the exact title of a film, series or game, or words for a video."), ["kind"] = One("With find.", ["film", "series", "video", "game"]), ["year"] = A("integer", "With find, for a film or series."), ["why"] = A("string", "Why it fits, in under 12 words. No spoilers.") }, ["required"] = new JsonArray("why"),
+                            ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["find"] = A("string", "Instead of id: the exact title of a film, series or game, or words for a video."), ["kind"] = One("With find.", ["film", "series", "video", "game"]), ["year"] = A("integer", "With find, for a film or series."), ["why"] = A("string", "Why it fits, in under 12 words. No spoilers."), ["at"] = A("string", "Only when a part of it is what they want: as in open."), ["scene"] = Words() }, ["required"] = new JsonArray("why"),
                         },
                     }),
                     ("replies", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 3 things they may want to say next, in their words and at most 5 words each, such as \"Something shorter\". Only with the last row." })])),
-            new(Open, "Starts or opens one thing right away, when what they want comes down to one: \"play the second one\", \"put on a fireplace\", \"that film where he talks to a volleyball\". Not for a mood or a choice of several. It takes an id, or find in one step without looking it up first. This ends your turn.",
+            new(Open, "Starts or opens one thing right away, when what they want comes down to one: \"play the second one\", \"put on a fireplace\", \"that film where he talks to a volleyball\". Not for a mood or a choice of several. It takes an id, or find in one step without looking it up first. With scene or at it goes to that part by itself once it plays, so that they don't have to skip. This ends your turn.",
                 Shape(["how", "asked"], ("id", A("string", "An id from a tool.")), ("find", A("string", "Instead of id: the exact title of a film, series or game, or words for a video.")), ("kind", One("With find.", ["film", "series", "video", "game"])), ("year", A("integer", "With find, for a film or series.")),
+                    ("season", A("integer", "With episode: this episode of the series, which works for their own library.")), ("episode", A("integer", "With season.")),
+                    ("scene", Words()), ("at", A("string", "The time of that part as h:mm:ss, when you know it, such as from the internet. Give scene as well, for it corrects a time that is a little off.")),
                     ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
         ];
     }
@@ -169,6 +174,23 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
 
     /// <summary>What one entry means: something that was found before, or a title that is looked up now. Several when a title alone doesn't say which.</summary>
     private async Task<IReadOnlyList<Pick>> Meant(JsonObject? o, CancellationToken ct)
+    {
+        var found = await Named(o, ct);
+        if (found.Count == 0 || found[0].Kind != PickKind.Series || o.Number("season") is not (>= 0 and < 1000 and var season) || o.Number("episode") is not (>= 0 and < 10000 and var number)) return found;
+        try { if (await guide.Episode(found[0], (int)season, (int)number, ct).WaitAsync(Lookup, ct) is { } one) { _found[one.Id] = one; return [one]; } }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { }
+        return found; // Its series, whose page has the episodes.
+    }
+
+    /// <summary>The part of it that they want. Null for all of it.</summary>
+    private static Place? Begins(JsonObject o)
+    {
+        List<string> words = [.. (o["scene"] as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 100).Take(8)];
+        var at = Time(o.Text("at"));
+        return words.Count > 0 || at is not null ? new(at, words) : null;
+    }
+
+    private async Task<IReadOnlyList<Pick>> Named(JsonObject? o, CancellationToken ct)
     {
         if (o.Text("id") is { Length: > 0 } id) return _found.TryGetValue(id, out var known) ? [known] : [];
         if (o.Text("find")?.Trim() is not { Length: > 0 and <= 200 } words) return [];
@@ -289,14 +311,15 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     return Say("They see these with covers and progress: " + string.Join("; ", coming.Take(40).Select(d => $"{Short(d.Pick.Title, 80)}: {d.Text}{(d.Detail.Length > 0 ? ", " + d.Detail : "")}"))) with { Ends = true };
                 case Show:
                     var picks = new List<(Pick, string)>();
+                    var places = new Dictionary<string, Place>();
                     var lost = new List<string>();
                     var entries = (o["picks"] as JsonArray ?? []).OfType<JsonObject>().Take(12).ToList();
                     foreach (var (p, meant) in entries.Zip(await Task.WhenAll(entries.Select(p => Meant(p, ct)))))
-                        if (meant.Count > 0) { if (!picks.Any(x => x.Item1.Id == meant[0].Id)) picks.Add((meant[0], Short(p.Text("why"), 140) ?? "")); }
+                        if (meant.Count > 0) { if (!picks.Any(x => x.Item1.Id == meant[0].Id)) picks.Add((meant[0], Short(p.Text("why"), 140) ?? "")); if (Begins(p) is { } begins) places.TryAdd(meant[0].Id, begins); }
                         else lost.Add(Short(p.Text("find") ?? p.Text("id"), 80) ?? "?");
                     if (picks.Count == 0) return No("None of these could be found. Use find or suggest first, or other titles.");
                     if (o.Text("say")?.Trim() is { Length: > 0 } along) Says?.Invoke(along);
-                    Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]));
+                    Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]) { Places = places });
                     if (o["replies"] is JsonArray replies) Offers?.Invoke([.. replies.OfType<JsonValue>().Select(r => r.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 60).Take(3)]);
                     return Say(lost.Count > 0 ? $"Shown, without what can't be found here: {string.Join("; ", lost)}. If you mentioned one of these, say in a short sentence that it isn't available." : "Shown.") with { Lost = lost };
                 case Open:
@@ -304,11 +327,13 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (which1.Count == 0) return No("This can't be found. Look for it with find, and say so if it isn't there.");
                     if (which1.Count > 1) return No($"Several are called that. Choose one by its id, or show them: {List(which1)}");
                     if (Act is null) return No("Not possible now.");
-                    var (pick, how) = (which1[0], o.Text("how") ?? "page");
+                    var (pick, how, part) = (which1[0], o.Text("how") ?? "page", Begins(o));
+                    if (how == "queue" || pick.Kind == PickKind.Game) part = null; else if (part is not null) how = "play";
                     if (o.Text("say")?.Trim() is { Length: > 0 } before) Says?.Invoke(before);
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
-                    if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play" }); return Say("It is shown as a card, and starts when they choose it."); }
-                    return await Act(pick, how) is { } wrong ? No(wrong) : Say("Done.");
+                    if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
+                    if (await Act(pick, how, part) is { } wrong) return No(wrong);
+                    return Say(part is null ? "Done." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens. Once they press Play there, it goes to that part by itself.");
                 default: return No("There is no such tool.");
             }
         }

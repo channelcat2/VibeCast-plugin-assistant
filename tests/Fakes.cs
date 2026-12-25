@@ -11,26 +11,31 @@ internal sealed class FakeGuide : IGuide
     public static Pick Film(int n) => new($"film:{n}", PickKind.Film, $"Film {n}") { Year = 2000 + n, SeenDays = 3, Progress = 0.4 };
     public List<string> Asked { get; } = [];
     public bool Idle { get; set; }
+    public bool Series { get; set; }
+    public bool Live { get; set; }
+    public string Shows { get; set; } = "Secret title";
+    /// <summary>So often it does not go where it should.</summary>
+    public int Refuses { get; set; }
     public Exception? Fails { get; set; }
     public TaskCompletionSource<IReadOnlyList<Pick>>? Hangs { get; set; }
     public Task<IReadOnlyList<Pick>> Find(string words, PickKind? kind, int most, CancellationToken ct = default)
     {
         Asked.Add($"find {words} {kind} {most}");
         if (Fails is not null) throw Fails;
-        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1), Film(2)]);
+        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film }, Film(2)]);
     }
     public Task<IReadOnlyList<Pick>> Suggest(PickWish wish, CancellationToken ct = default) { Asked.Add($"suggest {wish.Kind} {wish.Genre} {wish.Light} {wish.MostMinutes}"); return Task.FromResult<IReadOnlyList<Pick>>([Film(3)]); }
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
     public Task<IReadOnlyList<Pick>> Seen(int most, CancellationToken ct = default) { Asked.Add("seen"); return Task.FromResult<IReadOnlyList<Pick>>([Film(4)]); }
     public Task<IReadOnlyList<Pick>> Started(int most, CancellationToken ct = default) { Asked.Add("started"); return Task.FromResult<IReadOnlyList<Pick>>([Film(5)]); }
-    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", "Secret title", "About", !Idle, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(90))); }
+    public Task<ScreenNow> Now() { Asked.Add("now"); return Task.FromResult(new ScreenNow("Plex", Shows, "About", !Idle, TimeSpan.FromMinutes(5), Live ? TimeSpan.Zero : TimeSpan.FromMinutes(90))); }
     public ScreenStory Tale { get; set; } = ScreenStory.None;
     public Task<ScreenStory> Story(CancellationToken ct = default) => Task.FromResult(Tale);
     public PlayerInfo? Plays { get; set; } = new() { Moves = true, Choices = [new("Quality", "Auto (480p)", ["Auto", "2160p", "480p"])], Facts = [("Picture", "854 × 480")], Chapters = [(TimeSpan.FromMinutes(40), "The storm")] };
     public Task<PlayerInfo?> Player(CancellationToken ct = default) => Task.FromResult(Plays);
     public (bool, IReadOnlyList<(TimeSpan, string)>) Words { get; set; } = (true, []);
     public Task<(bool Whole, IReadOnlyList<(TimeSpan At, string Text)> Lines)> Script(CancellationToken ct = default) => Task.FromResult(Words);
-    public Task<string?> Seek(TimeSpan at, bool plays) { Asked.Add($"seek {at} {plays}"); return Task.FromResult<string?>(null); }
+    public Task<string?> Seek(TimeSpan at, bool plays) { Asked.Add($"seek {at} {plays}"); return Task.FromResult<string?>(Refuses-- > 0 ? "An ad may be on." : null); }
     public Task<string?> Choose(string name, string option) { Asked.Add($"choose {name} {option}"); return Task.FromResult(Plays!.Choices.Any(c => c.Name == name && c.Options.Contains(option)) ? null : "There is no such choice now."); }
     public List<Pick> Library { get; } = [];
     public Task<IReadOnlyList<Pick>> Owned(OwnedWish wish, CancellationToken ct = default) { Asked.Add($"owned {wish.Person} {wish.Genre} {wish.FromYear}"); return Task.FromResult<IReadOnlyList<Pick>>(Library); }
@@ -44,6 +49,8 @@ internal sealed class FakeGuide : IGuide
     public Task<string?> Download(Pick pick, string option, CancellationToken ct = default) { Asked.Add($"download {pick.Id} {option}"); return Task.FromResult<string?>(null); }
     public List<DownloadNow> Coming { get; } = [];
     public Task<IReadOnlyList<DownloadNow>> Downloading(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DownloadNow>>(Coming);
+    public Dictionary<(int, int), Pick> Episodes { get; } = [];
+    public Task<Pick?> Episode(Pick series, int season, int episode, CancellationToken ct = default) => Task.FromResult(Episodes.GetValueOrDefault((season, episode)));
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);

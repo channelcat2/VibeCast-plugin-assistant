@@ -28,7 +28,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private readonly List<(string Asked, string Said)> _past = []; // Only in memory, and only of this conversation.
     private readonly List<string> _did = [];
     private readonly System.Text.StringBuilder _answer = new();
-    private (Pick Pick, string How)? _opens; // What starts then instead.
+    private (Pick Pick, string How, Place? Place)? _opens; // What starts then instead.
     private TimeSpan? _goes; // Where it plays from once the page closes.
     private bool _leaves; // The page closes by itself once the answer was read or heard.
     private System.Windows.Threading.DispatcherTimer? _leaving;
@@ -68,6 +68,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     public void Stop()
     {
         _host.ProfileChanged -= Changed;
+        _landing?.Cancel();
         StopKeys();
         _talk?.Close();
         _speaker?.Dispose();
@@ -114,6 +115,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal async void Ask(string words, string note = "", byte[]? sound = null)
     {
         Hush();
+        _landing?.Cancel();
+        (_landing, _sought) = (null, false);
         // Their own yes is recognised here. The one who answers could not start anything.
         if (_page is { Thinks: false, Offered: not null } asks && Wording.IsYes(words)) { Used(); asks.StartOffered(); return; }
         if (UsesNatural) Natural.Warm();
@@ -305,11 +308,11 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private void Stay() { _leaving?.Stop(); (_leaving, _opens) = (null, null); }
 
     /// <summary>Starts what the assistant chose for them, after a moment in which they see what it is. Back stops that, and OK starts it at once.</summary>
-    private Task<string?> Start(Pick p, string how)
+    private Task<string?> Start(Pick p, string how, Place? place)
     {
-        if (how == "queue" || _page is null || _answer.Length == 0) return Do(p, how);
-        _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]) { Starts = how == "play" });
-        (_opens, _leaves) = ((p, how), true);
+        if (how == "queue" || _page is null || _answer.Length == 0) return Do(p, how, place);
+        _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]) { Starts = how == "play", Places = place is null ? null : new Dictionary<string, Place> { [p.Id] = place } });
+        (_opens, _leaves) = ((p, how, place), true);
         return Task.FromResult<string?>(null);
     }
 
@@ -336,7 +339,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             if (_page != page) { leaving.Stop(); return; }
             if (Environment.TickCount64 - from < least || _speaker?.Busy == true) return;
             Stay();
-            if (opens is { } o) _ = Do(o.Pick, o.How); else _host.ShowOver(null);
+            if (opens is { } o) _ = Do(o.Pick, o.How, o.Place); else _host.ShowOver(null);
         };
         leaving.Start();
     }
@@ -374,16 +377,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     }, p.Title);
 
     /// <summary>What OK does: films and series open their page, and the rest starts.</summary>
-    internal void Choose(Pick p, bool starts = false) => _ = Does(p, !starts && p.Kind is PickKind.Film or PickKind.Series ? "page" : "play");
+    internal void Choose(Pick p, bool starts = false, Place? place = null) => _ = Does(p, !starts && place is null && p.Kind is PickKind.Film or PickKind.Series ? "page" : "play", place);
 
     /// <summary>They chose it themselves, which the assistant hears of with the next question.</summary>
-    internal Task<string?> Does(Pick p, string how)
+    internal Task<string?> Does(Pick p, string how, Place? place = null)
     {
         _did.Add($"{how switch { "play" => "started", "queue" => "added to the queue", _ => "opened the page of" }} “{p.Title}”");
-        return Do(p, how);
+        return Do(p, how, place);
     }
 
-    internal async Task<string?> Do(Pick p, string how)
+    internal async Task<string?> Do(Pick p, string how, Place? place = null)
     {
         if (how == "queue")
         {
@@ -393,10 +396,40 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         }
         // Whatever was paused is left for this, so it stays paused.
         (_resume, _goes) = (null, null);
+        var (asked, sought) = (_asked, _sought);
+        var before = place is null ? null : (await _host.Guide.Now()).Title;
         _host.ShowOver(null);
         var wrong = how == "play" ? await _host.Guide.Play(p) : await _host.Guide.Open(p);
         if (wrong is not null) _host.Tell("Assistant", wrong, MenuIcons.About);
+        else if (place is not null) _ = Land(p, place, before, asked, sought);
         return wrong;
+    }
+
+    private CancellationTokenSource? _landing;
+    private bool _sought; // This question is about finding a part that the words didn't find.
+
+    /// <summary>Goes to the part they asked about once it plays, so that they don't have to.</summary>
+    private async Task Land(Pick p, Place place, string? before, string asked, bool sought)
+    {
+        _landing?.Cancel();
+        var landing = _landing = new CancellationTokenSource();
+        if (!p.Plays) _host.Tell("Assistant", "Press Play, and it goes to the part you asked about.", MenuIcons.Play);
+        try
+        {
+            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token);
+            if (_landing != landing) return;
+            _host.Log($"a part of what was opened: {how}");
+            if (how == Landed.There) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
+            // The one who answers can read all of it, when they allow that. Only once for each question.
+            else if (how == Landed.Lost && _settings.Screen && !sought && _page is null)
+            {
+                Ask(asked, $"\n(“{p.Title}” was opened for this and plays now, from the beginning. The words you gave don't fit a part of it. Find the part with scenes, without words, and go there with go_to. Don't open it again. If it isn't in there, say so in one sentence.)");
+                _sought = true;
+            }
+            else if (Landing.Why(how) is { } why) _host.Tell("Assistant", why, MenuIcons.About);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { }
     }
 
     private void Closed(TalkScreen page)

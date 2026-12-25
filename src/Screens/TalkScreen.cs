@@ -148,7 +148,7 @@ internal sealed class TalkScreen : Screen
 
     private void Pick(CardRow row)
     {
-        if (row.Batch is not { Started: false }) { _plugin.Choose(row.Pick, row.Starts); return; }
+        if (row.Batch is not { Started: false }) { _plugin.Choose(row.Pick, row.Starts, row.Place); return; }
         row.Turn();
         Chips();
     }

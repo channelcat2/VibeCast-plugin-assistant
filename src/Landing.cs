@@ -1,0 +1,118 @@
+namespace VibeCast.Assist;
+
+/// <summary>A part of something that is not open yet.</summary>
+/// <param name="At">The time, when that is known.</param>
+/// <param name="Words">What is likely said there, or stands in the title of its chapter.</param>
+internal sealed record Place(TimeSpan? At, IReadOnlyList<string> Words);
+
+internal enum Landed
+{
+    There,
+    /// <summary>It never began, or they went on to something else.</summary>
+    Gone,
+    /// <summary>It has neither subtitles nor chapters to find the part by.</summary>
+    Blind,
+    /// <summary>There are some, but none that fit.</summary>
+    Lost,
+    /// <summary>It can't be moved, such as something live.</summary>
+    Fixed,
+}
+
+/// <summary>
+/// Goes to a part of what was just opened, once it plays. The place is found on this PC from the subtitles and chapters, so nothing of them is sent
+/// for it, and there is nobody to wait for.
+/// </summary>
+internal static class Landing
+{
+    /// <summary>It begins so long before the words, for a scene begins before them.</summary>
+    private static readonly TimeSpan Before = TimeSpan.FromSeconds(5);
+    /// <summary>What belongs to one scene is said within this.</summary>
+    private static readonly TimeSpan Scene = TimeSpan.FromSeconds(75);
+
+    /// <summary>Where the words fit best. Rare ones say more, and the title of a chapter more than a line. Null when nothing fits well enough.</summary>
+    internal static TimeSpan? Spot(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<(TimeSpan At, string Title)> chapters, Place place)
+    {
+        var words = place.Words.Select(Wording.Bare).Where(w => w.Length > 1).Distinct().ToList();
+        if (words.Count == 0) return null;
+        var plain = lines.Select(l => (l.At, Text: Wording.Bare(l.Text))).ToList();
+        var hits = new List<(TimeSpan At, int Word, double Weight, bool Chapter)>();
+        for (var w = 0; w < words.Count; w++)
+        {
+            var said = new List<TimeSpan>();
+            for (var i = 0; i < plain.Count; i++)
+                // A phrase can go on in the next line.
+                if (plain[i].Text.Contains(words[w], StringComparison.Ordinal) || i + 1 < plain.Count && !plain[i + 1].Text.Contains(words[w], StringComparison.Ordinal) && (plain[i].Text + plain[i + 1].Text).Contains(words[w], StringComparison.Ordinal)) said.Add(plain[i].At);
+            foreach (var at in said) hits.Add((at, w, 1 / Math.Sqrt(said.Count), false));
+            var titled = chapters.Where(c => Wording.Bare(c.Title).Contains(words[w], StringComparison.Ordinal)).ToList();
+            foreach (var c in titled) hits.Add((c.At, w, 1.5 / Math.Sqrt(titled.Count), true));
+        }
+        if (hits.Count == 0) return null;
+        hits.Sort((a, b) => a.At.CompareTo(b.At));
+        (double Score, TimeSpan At, bool Chapter) best = (0, default, false);
+        for (var i = 0; i < hits.Count; i++)
+        {
+            var score = hits.Skip(i).TakeWhile(h => h.At - hits[i].At <= Scene).GroupBy(h => h.Word).Sum(g => g.Max(h => h.Weight));
+            // The time they gave counts as well, for it may be a guess.
+            if (place.At is { } near) score *= Math.Abs((near - hits[i].At).TotalMinutes) is < 3 and var off ? 2.5 - off / 3 : 0.7;
+            if (score > best.Score + 1e-9) best = (score, hits[i].At, hits[i].Chapter);
+        }
+        // One word that is said all the time is no scene.
+        if (best.Score < 0.45) return null;
+        var start = best.Chapter ? best.At : best.At - Before;
+        return start > TimeSpan.Zero ? start : TimeSpan.Zero;
+    }
+
+    /// <summary>What plays is this. Services and channels write names in their own ways.</summary>
+    internal static bool Same(string? shown, Pick pick)
+    {
+        var (a, b) = (Wording.Bare(shown ?? ""), Wording.Bare(pick.Title));
+        return a.Length > 0 && b.Length > 0 && (a == b || Math.Min(a.Length, b.Length) >= 4 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal)));
+    }
+
+    /// <summary>What they are told when it didn't get there. Null when there is nothing to say.</summary>
+    public static string? Why(Landed how) => how switch
+    {
+        Landed.Blind => "This has no subtitles or chapters to find that part by, so it plays from where it began.",
+        Landed.Lost => "I couldn't find that part in it.", Landed.Fixed => "This can't be skipped, so it plays as it is.", _ => null,
+    };
+
+    /// <param name="before">What was on when it was opened.</param>
+    /// <param name="step">Between two looks. Shorter in tests.</param>
+    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null)
+    {
+        var wait = step ?? TimeSpan.FromMilliseconds(500);
+        // What only opens its page waits for the person to press Play there.
+        var most = pick.Plays ? 480 : 1200;
+        TimeSpan? goal = null;
+        var stays = false; // It was on until the end, and could not be moved.
+        var (looks, still, script, chapters) = (0, 0, false, false);
+        for (var i = 0; i < most; i++)
+        {
+            if (i > 0) await Task.Delay(wait, ct);
+            ct.ThrowIfCancellationRequested();
+            var now = await guide.Now();
+            if (!now.Playing || !(Same(now.Title, pick) || pick.Plays && now.Title is { Length: > 0 } && now.Title != before)) { stays = false; continue; }
+            stays = true;
+            if (goal is null)
+            {
+                // It can't be moved before it has really begun, nor during an ad. Something live has no end, and never can.
+                if (await guide.Player(ct) is not { } player) continue;
+                if (now.Length <= TimeSpan.Zero && ++still > 40) return (Landed.Fixed, default);
+                if (!player.Moves || now.Length <= TimeSpan.Zero) continue;
+                if (place.Words.Count > 0)
+                {
+                    var lines = (await guide.Script(ct)).Lines;
+                    (script, chapters) = (lines.Count > 0, player.Chapters.Count > 0);
+                    goal = Spot(lines, player.Chapters, place);
+                    // Subtitles may take a moment to come.
+                    if (goal is null && !script && ++looks < 6) continue;
+                }
+                goal ??= place.At;
+                if (goal is null) return (script || chapters ? Landed.Lost : Landed.Blind, default);
+                if (goal >= now.Length) return (Landed.Lost, default);
+            }
+            if (await guide.Seek(goal.Value, true) is null) return (Landed.There, goal.Value);
+        }
+        return (stays ? Landed.Fixed : Landed.Gone, default);
+    }
+}

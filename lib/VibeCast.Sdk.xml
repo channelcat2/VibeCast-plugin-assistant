@@ -1186,6 +1186,9 @@
         <member name="M:VibeCast.IGuide.Suggest(VibeCast.PickWish,System.Threading.CancellationToken)">
             <summary>Films and series that fit a mood. All of it is worked out on this PC.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Episode(VibeCast.Pick,System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <summary>One episode of a series in their own library. Null when the series isn't there or has no such episode. Since version 33.</summary>
+        </member>
         <member name="P:VibeCast.IGuide.Genres">
             <summary>The words that a <see cref="P:VibeCast.PickWish.Genre"/> can be.</summary>
         </member>
