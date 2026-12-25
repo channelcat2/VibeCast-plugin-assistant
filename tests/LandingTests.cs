@@ -62,10 +62,21 @@ public class LandingTests
         Assert.Equal(Landed.Lost, (await Go(g, new(null, ["submarine"]))).How);
         g = new() { Shows = Video.Title, Plays = new() { Moves = true }, Words = (false, Film) };
         Assert.Equal(Landed.Blind, (await Go(g, new(null, ["Wilson"]))).How);
-        Assert.Equal((Landed.There, S(100)), await Go(g, new(S(100), ["Wilson"]))); // The time alone does.
+        Assert.Equal((Landed.Near, S(100)), await Go(g, new(S(100), ["Wilson"]))); // The time alone does, and they hear that it is a guess.
+        Assert.NotNull(Landing.Why(Landed.Near));
         Assert.Equal(Landed.Lost, (await Go(g, new(S(90 * 60), []))).How); // After its end.
         g = new() { Shows = Video.Title, Plays = new() { Moves = false }, Live = true };
         Assert.Equal(Landed.Fixed, (await Go(g, new(S(100), []))).How);
+    }
+
+    [Fact]
+    public void AGuessBeginsWithItsChapter()
+    {
+        IReadOnlyList<(TimeSpan, string)> chapters = [(S(0), "Chapter 1"), (S(600), "Chapter 2"), (S(1200), "Chapter 3")];
+        Assert.Equal(S(600), Landing.OfChapter(S(700), chapters, false));
+        Assert.Equal(S(1000), Landing.OfChapter(S(1000), chapters, false)); // Too long before it.
+        Assert.Equal(S(700), Landing.OfChapter(S(700), chapters, true)); // They said this time themselves.
+        Assert.Null(Landing.OfChapter(null, chapters, false));
     }
 
     [Fact]

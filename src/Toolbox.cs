@@ -111,7 +111,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Open, "Starts or opens one thing right away, when what they want comes down to one: \"play the second one\", \"put on a fireplace\", \"that film where he talks to a volleyball\". Not for a mood or a choice of several. It takes an id, or find in one step without looking it up first. With scene or at it goes to that part by itself once it plays, so that they don't have to skip. This ends your turn.",
                 Shape(["how", "asked"], ("id", A("string", "An id from a tool.")), ("find", A("string", "Instead of id: the exact title of a film, series or game, or words for a video.")), ("kind", One("With find.", ["film", "series", "video", "game"])), ("year", A("integer", "With find, for a film or series.")),
                     ("season", A("integer", "With episode: this episode of the series, which works for their own library.")), ("episode", A("integer", "With season.")),
-                    ("scene", Words()), ("at", A("string", "The time of that part as h:mm:ss, when you know it, such as from the internet. Give scene as well, for it corrects a time that is a little off.")),
+                    ("scene", Words()), ("at", A("string", "The time of that part as h:mm:ss, such as from the internet. For a film or episode a rough idea of yours helps too: it is where they go when there are no subtitles to look in, and they are told that it is a guess. Give scene as well, for it corrects a time that is off.")),
                     ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already, and when they told you to play it, for it starts sooner without.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
         ];
     }
@@ -346,7 +346,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     {
                         Log?.Invoke($"a part found ahead: {ahead.Place.How}, {ahead.Script.Lines.Count} lines{(ahead.Script.Whole ? "" : ", not whole")}, {ahead.Script.Chapters.Count} chapters");
                         // The one who answers can read all of it, when they allow that. Only once for each.
-                        if (ahead.Place.How == Landed.Lost && sight().Screen && _readAhead.Add(pick.Id))
+                        if ((ahead.Place.How == Landed.Lost || ahead.Place.How == Landed.Near && ahead.Script.Lines.Count > 0) && sight().Screen && _readAhead.Add(pick.Id))
                         {
                             Looked = true;
                             _found[pick.Id] = pick;
@@ -362,7 +362,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
                     if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
                     if (await Act(pick, how, part) is { } wrong) return No(wrong);
-                    return Say(part is null ? "Done." : part is { Sure: true, At: { } from1 } ? $"It starts at {Clock(from1)}." : part.Sure ? "It starts, but that part wasn't found, which they are told." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
+                    return Say(part is null ? "Done." : part is { Sure: true, At: { } from1 } ? $"It starts at {Clock(from1)}." + (part.How == Landed.Near ? " That part couldn't be looked up, so it is only a guess, which they are told." : "") : part.Sure ? "It starts, but that part wasn't found, which they are told." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
                 default: return No("There is no such tool.");
             }
         }

@@ -14,6 +14,8 @@ internal sealed record Place(TimeSpan? At, IReadOnlyList<string> Words)
 internal enum Landed
 {
     There,
+    /// <summary>The words weren't in it or could not be read, so it went to the time that whoever answers thinks it is at.</summary>
+    Near,
     /// <summary>It never began, or they went on to something else.</summary>
     Gone,
     /// <summary>It has neither subtitles nor chapters to find the part by.</summary>
@@ -95,9 +97,18 @@ internal static class Landing
         if (script is null) return null;
         // With only some of the lines the words can fit a wrong place, but it is still the best there is.
         var at = place.Words.Count > 0 ? Spot(script.Lines, script.Chapters, place) : null;
-        at ??= place.At;
+        var found = at is not null || place.Words.Count == 0;
+        at ??= OfChapter(place.At, script.Chapters, found);
         if (script.Length > TimeSpan.Zero && at >= script.Length) at = null;
-        return (place with { At = at, Sure = true, How = at is not null ? Landed.There : script.Lines.Count > 0 || script.Chapters.Count > 0 ? Landed.Lost : Landed.Blind }, script);
+        return (place with { At = at, Sure = true, How = at is not null ? found ? Landed.There : Landed.Near : script.Lines.Count > 0 || script.Chapters.Count > 0 ? Landed.Lost : Landed.Blind }, script);
+    }
+
+    /// <summary>A guess is seldom right to the second, and a scene often begins with its chapter: then that is where to begin.</summary>
+    internal static TimeSpan? OfChapter(TimeSpan? at, IReadOnlyList<(TimeSpan At, string Title)> chapters, bool exact)
+    {
+        if (exact || at is not { } guess) return at;
+        var begins = chapters.Where(c => c.At <= guess && guess - c.At < TimeSpan.FromMinutes(3)).Select(c => (TimeSpan?)c.At).Max();
+        return begins ?? guess;
     }
 
     /// <summary>What plays is this. Services and channels write names in their own ways.</summary>
@@ -110,6 +121,7 @@ internal static class Landing
     /// <summary>What they are told when it didn't get there. Null when there is nothing to say.</summary>
     public static string? Why(Landed how) => how switch
     {
+        Landed.Near => "I couldn't look that part up in it, so this is my best guess at where it is.",
         Landed.Blind => "This has no subtitles or chapters to find that part by, so it plays from where it began.",
         Landed.Lost => "I couldn't find that part in it, so it plays from where it began.", Landed.Fixed => "This can't be skipped, so it plays as it is.", _ => null,
     };
@@ -127,6 +139,7 @@ internal static class Landing
         TimeSpan? goal = null, last = null;
         var stays = false; // It was on until the end, and could not be moved.
         var (tries, still, script, chapters) = (0, 0, false, false);
+        var there = Landed.There;
         for (var i = 0; i < most; i++)
         {
             // It begins unseen, so every moment counts until it is there.
@@ -149,20 +162,20 @@ internal static class Landing
                 {
                     // Not whole is only what was on the screen, perhaps still of an ad.
                     var (whole, lines) = await guide.Script(ct);
-                    if (!whole) lines = [];
                     (script, chapters) = (whole && lines.Count > 0, player.Chapters.Count > 0);
                     saw?.Invoke($"{lines.Count} lines{(whole ? "" : ", not whole")}, {player.Chapters.Count} chapters, {now.Length:h\\:mm\\:ss} long");
-                    goal = Spot(lines, player.Chapters, place);
+                    goal = Spot(whole ? lines : [], player.Chapters, place);
                     // Subtitles may take a moment to come.
                     if (goal is null && !script && ++tries < 12) continue;
                 }
+                if (goal is null && place.At is not null && place.Words.Count > 0) (goal, there) = (OfChapter(place.At, player.Chapters, false), Landed.Near);
                 goal ??= place.At;
                 if (goal is null) return (script || chapters ? Landed.Lost : Landed.Blind, default);
                 if (goal >= now.Length) return (Landed.Lost, default);
             }
             // It began there already.
-            if (now.At - goal.Value is { TotalSeconds: > -1.5 and < 8 }) return (Landed.There, goal.Value);
-            if (await guide.Seek(goal.Value, true) is null) return (Landed.There, goal.Value);
+            if (now.At - goal.Value is { TotalSeconds: > -1.5 and < 8 }) return (there, goal.Value);
+            if (await guide.Seek(goal.Value, true) is null) return (there, goal.Value);
         }
         return (stays ? Landed.Fixed : Landed.Gone, default);
     }

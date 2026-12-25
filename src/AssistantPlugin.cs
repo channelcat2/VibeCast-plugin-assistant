@@ -494,9 +494,9 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             ready.TrySetResult();
             if (_landing != landing) return;
             _host.Log($"a part of what was opened: {how}, {saw}");
-            if (how == Landed.There) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
+            if (how is Landed.There or Landed.Near) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”{(how == Landed.Near ? ", which was only a guess" : "")}");
             // The one who answers can read all of it, when they allow that. Only once for each question.
-            else if (how == Landed.Lost && _settings.Screen && !sought && _page is null)
+            if (how == Landed.Lost && _settings.Screen && !sought && _page is null)
             {
                 Ask(asked, $"\n(“{p.Title}” was opened for this and plays now, from the beginning. The words you gave don't fit a part of it. Find the part with scenes, without words, and go there with go_to. Don't open it again. If it isn't in there, say so in one sentence.)");
                 _sought = true;
