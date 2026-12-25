@@ -17,6 +17,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private AssistantSettings _settings = new();
     private ChatGptPlan _plan = null!;
     private Speaker? _speaker;
+    internal NaturalVoice Natural { get; private set; } = null!;
     private Talk? _talk;
     private TalkScreen? _page;
     private Sentences _sentences = new();
@@ -39,7 +40,9 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         _ = Task.Run(async () => { await Task.Delay(2000); Prepare(); });
         _host = host;
         Read();
+        Natural = new(Path.Combine(host.Data, "voice"), host.Log);
         host.ProfileChanged += Changed;
+        host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
         host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
@@ -59,6 +62,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         StopKeys();
         _talk?.Close();
         _speaker?.Dispose();
+        Natural.Dispose();
         (_talk, _speaker) = (null, null);
     }
 
@@ -88,6 +92,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal async void Ask(string words, string note = "", byte[]? sound = null)
     {
         Hush();
+        if (UsesNatural) Natural.Warm();
         if (_talk is not null && _page is null && DateTime.UtcNow - _last > Remembers) { _talk?.Close(); _talk = null; }
         if (_page is null)
         {
@@ -214,14 +219,18 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     // ---- Aloud ----
 
+    private bool UsesNatural => _settings.Aloud && _settings.Speaks?.StartsWith(Speaker.OfWindows, StringComparison.Ordinal) != true;
+    /// <summary>Has the natural voice here before it is needed. Only for somebody who uses the assistant.</summary>
+    internal void FetchVoice() { if (_settings.Ready && UsesNatural && AssistantSettings.Standin is null) Natural.Fetch(); }
+
     private void Speak(string sentence)
     {
         if (_speaker is null)
         {
-            _speaker = new(_host.Log);
+            _speaker = new(Natural, _host.Log);
             _speaker.Talks += on => _host.Later(() => { Talking = on; _page?.Talks(on); });
         }
-        (_speaker.Voice, _speaker.Speed) = (_settings.Voice, _settings.Speed);
+        (_speaker.Voice, _speaker.Speed, _speaker.Level) = (_settings.Speaks, _settings.Speed, _settings.Level);
         _speaker.Say(sentence);
     }
     internal void Hush() { _speaker?.Hush(); Talking = false; }

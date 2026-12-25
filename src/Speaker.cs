@@ -1,17 +1,19 @@
+using System.IO;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Media.SpeechSynthesis;
 
 namespace VibeCast.Assist;
 
-/// <summary>Reads answers aloud with the voices of Windows, on this PC. A sentence is made while the one before it is heard, so there are no gaps.</summary>
-internal sealed class Speaker(Action<string> log) : IDisposable
+/// <summary>Reads answers aloud on this PC, with a natural voice or one of Windows. A sentence is made while the one before it is heard, so there are no gaps.</summary>
+internal sealed class Speaker(NaturalVoice natural, Action<string> log) : IDisposable
 {
-    private readonly Queue<Task<SpeechSynthesisStream?>> _next = new();
+    private readonly Queue<Task<Sound?>> _next = new();
     private SpeechSynthesizer? _synth;
     private MediaPlayer? _player;
     private int _turn;
     private bool _playing;
+    private long _since;
 
     public static IReadOnlyList<(string Id, string Name)> Voices
     {
@@ -22,7 +24,11 @@ internal sealed class Speaker(Action<string> log) : IDisposable
         }
     }
 
+    public const string OfWindows = "windows:";
+    /// <summary>One of the natural voices, or one of Windows with its mark in front.</summary>
     public string? Voice { get; set; }
+    /// <summary>In dB below the loudest there is. People in a film talk at about -27.</summary>
+    public double Level { get; set; } = -27;
     public double Speed { get; set; } = 1;
     /// <summary>Whether it can be heard now. May come on any thread.</summary>
     public event Action<bool>? Talks;
@@ -31,18 +37,30 @@ internal sealed class Speaker(Action<string> log) : IDisposable
     public void Say(string sentence)
     {
         _next.Enqueue(Make(sentence));
-        if (!_playing) { _playing = true; _ = Play(_turn); }
+        if (!_playing) { _since = Environment.TickCount64; _playing = true; _ = Play(_turn); }
     }
 
-    private async Task<SpeechSynthesisStream?> Make(string sentence)
+    private async Task<Sound?> Make(string sentence)
     {
+        var chosen = Voice?.StartsWith(OfWindows, StringComparison.Ordinal) == true ? Voice[OfWindows.Length..] : null;
+        if (chosen is null && !natural.Failed)
+        {
+            // Until it is downloaded the answer is only written.
+            if (!natural.Ready) { natural.Fetch(); return null; }
+            var turn = _turn;
+            try { return await natural.Say(sentence, Voice, Speed, () => turn == _turn); }
+            catch (Exception e) when (e is ObjectDisposedException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { log($"the natural voice doesn't work: {e.GetType().Name}"); return null; }
+        }
         try
         {
             if (_synth is null) _synth = new();
-            if (Voice is { } id && _synth.Voice.Id != id && SpeechSynthesizer.AllVoices.FirstOrDefault(v => v.Id == id) is { } voice) _synth.Voice = voice;
+            if (chosen is { Length: > 0 } id && _synth.Voice.Id != id && SpeechSynthesizer.AllVoices.FirstOrDefault(v => v.Id == id) is { } voice) _synth.Voice = voice;
             _synth.Options.SpeakingRate = Math.Clamp(Speed, 0.5, 2);
             _synth.Options.AppendedSilence = SpeechAppendedSilence.Min;
-            return await _synth.SynthesizeTextToStreamAsync(sentence);
+            using var made = await _synth.SynthesizeTextToStreamAsync(sentence);
+            using var all = new MemoryStream();
+            await made.AsStreamForRead().CopyToAsync(all);
+            return Loudness.Read(all.ToArray());
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException) { log($"a sentence could not be spoken: {e.Message}"); return null; }
     }
@@ -51,7 +69,7 @@ internal sealed class Speaker(Action<string> log) : IDisposable
     {
         while (turn == _turn && _next.TryDequeue(out var making))
         {
-            using var sound = await making;
+            var sound = await making;
             if (sound is null || turn != _turn) continue;
             if (_player is null) { _player = new() { AudioCategory = MediaPlayerAudioCategory.Speech }; _player.CommandManager.IsEnabled = false; _player.IsMuted = Environment.GetEnvironmentVariable("VIBECAST_SCRIPT") is not null; } // A test run is not heard.
             var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -60,9 +78,12 @@ internal sealed class Speaker(Action<string> log) : IDisposable
             _over = over;
             _player.MediaEnded += Ended;
             _player.MediaFailed += Failed;
-            using var source = MediaSource.CreateFromStream(sound, sound.ContentType);
+            using var stream = new MemoryStream(Loudness.Wave(sound, Level)).AsRandomAccessStream();
+            using var source = MediaSource.CreateFromStream(stream, "audio/wav");
             _player.Source = source;
             _player.Play();
+            if (_since > 0) log($"spoke after {Environment.TickCount64 - _since} ms");
+            _since = 0;
             Talks?.Invoke(true);
             await over.Task;
             _player.MediaEnded -= Ended;
@@ -79,7 +100,6 @@ internal sealed class Speaker(Action<string> log) : IDisposable
     public void Hush()
     {
         _turn++;
-        foreach (var t in _next) _ = t.ContinueWith(s => s.Result?.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
         _next.Clear();
         _player?.Pause();
         _over?.TrySetResult();

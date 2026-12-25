@@ -88,16 +88,19 @@ internal static class SettingsList
         if (a.Service is { } hearer)
             yield return hearer.Deaf(s.Model(hearer)) is { } why ? new(how, MenuIcons.Microphone, "Send my voice as a recording", () => why) { Value = () => "Not available" }
                 : new(how, MenuIcons.Microphone, "Send my voice as a recording", () => SoundHelp(hearer)) { On = () => s.Hears.Contains(hearer.Id), Do = () => Set(() => { if (!s.Hears.Remove(hearer.Id)) s.Hears.Add(hearer.Id); }, true) };
-        yield return new(how, MenuIcons.Sound, "Read answers aloud", () => "With a voice of Windows, on this PC. Any button of the microphone or Pause makes it quiet.") { On = () => s.Aloud, Do = () => { Set(() => s.Aloud = !s.Aloud); if (!s.Aloud) a.Hush(); } };
+        yield return new(how, MenuIcons.Sound, "Read answers aloud", () => "The voice is made on this PC. Any button of the microphone or Pause makes it quiet.") { On = () => s.Aloud, Do = () => { Set(() => s.Aloud = !s.Aloud); if (!s.Aloud) a.Hush(); else a.FetchVoice(); } };
         if (s.Aloud)
         {
-            var voices = Speaker.Voices;
-            if (voices.Count > 0)
-                yield return new(how, MenuIcons.Person, "Voice", () => "Windows can get more voices under Settings > Time & language > Speech.")
-                {
-                    Value = () => voices.FirstOrDefault(v => v.Id == s.Voice).Name ?? "Standard", Choices = () => ["Standard", .. voices.Select(v => v.Name)], At = () => voices.ToList().FindIndex(v => v.Id == s.Voice) + 1,
-                    Pick = i => { Set(() => s.Voice = i == 0 ? null : voices[i - 1].Id); a.TrySpeech(); },
-                };
+            (string Id, string Name)[] voices = [.. NaturalVoice.All.Select(v => (v.Id, v.Name)), .. Speaker.Voices.Select(v => (Speaker.OfWindows + v.Id, "Windows: " + v.Name))];
+            int Now() => Math.Max(0, Array.FindIndex(voices, v => v.Id == s.Speaks));
+            yield return new(how, MenuIcons.Person, "Voice", () => "The first ones sound natural. They are computer voices too, and need one download of 350 MB, which starts by itself. Those of Windows need none and sound simpler.")
+            {
+                Value = () => a.Natural.Status is { Length: > 0 } status && Now() < NaturalVoice.All.Length ? $"{voices[Now()].Name} · {status}" : voices[Now()].Name, Choices = () => [.. voices.Select(v => v.Name)], At = Now,
+                Pick = i => { Set(() => s.Speaks = voices[i].Id); a.FetchVoice(); a.TrySpeech(); },
+            };
+            var levels = AssistantSettings.Levels;
+            int Loud() => Math.Max(0, Array.FindIndex(levels, l => l.Id == (s.Loud ?? "normal")));
+            yield return new(how, MenuIcons.Sound, "Volume of the voice", () => "Normal is about as loud as people talking in a film.") { Value = () => levels[Loud()].Name, Choices = () => [.. levels.Select(l => l.Name)], At = Loud, Pick = i => { Set(() => s.Loud = levels[i].Id); a.TrySpeech(); } };
             double[] speeds = [0.85, 1, 1.15, 1.3, 1.5];
             yield return new(how, MenuIcons.Clock, "Speed of the voice", () => "How fast it speaks.")
             {

@@ -6,10 +6,19 @@
   <ItemGroup>
     <InternalsVisibleTo Include="VibeCast.Assistant.Tests" />
     <PackageReference Include="Anthropic" Version="13.25.0" />
+    <!-- Not 2.0 or later: those leave out every word that isn't in the dictionary, such as most names. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
     <!-- What VibeCast offers to plugins. VibeCast has these itself, so they do not go into the package. -->
     <Reference Include="VibeCast.Sdk" HintPath="..\lib\VibeCast.Sdk.dll" Private="false" />
     <Reference Include="VibeCast.Core" HintPath="..\lib\VibeCast.Core.dll" Private="false" />
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\voice\**\*" Link="voice\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\tile\*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The voice brings its program for phones, Linux and Macs too. -->
+  <Target Name="OnlyForWindows" AfterTargets="ResolvePackageAssets" BeforeTargets="ResolveLockFileCopyLocalFiles;GenerateBuildDependencyFile">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').StartsWith('org.k2fsa')) And '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64'" />
+    </ItemGroup>
+  </Target>
 </Project>

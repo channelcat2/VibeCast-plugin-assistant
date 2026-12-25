@@ -61,7 +61,11 @@ internal sealed class AssistantSettings
     /// <summary>Was told once that the ChatGPT plan is used. OpenAI wants that said at the first sign-in, and not again.</summary>
     public bool PlanTold { get; set; }
     public bool Aloud { get; set; } = true;
-    public string? Voice { get; set; }
+    /// <summary>One of <see cref="NaturalVoice"/>, or one of Windows behind <see cref="Speaker.OfWindows"/>. Until 0.2 there were only those of Windows, kept as Voice, which is left aside.</summary>
+    public string? Speaks { get; set; }
+    public string? Loud { get; set; }
+    public static readonly (string Id, string Name, double Level)[] Levels = [("quiet", "Quiet", -33), ("normal", "Normal", -27), ("loud", "Loud", -21)];
+    [System.Text.Json.Serialization.JsonIgnore] public double Level => Levels.FirstOrDefault(l => l.Id == Loud, Levels[1]).Level;
     public double Speed { get; set; } = 1;
     /// <summary>Only when it is called by its name.</summary>
     public bool ByName { get; set; }
