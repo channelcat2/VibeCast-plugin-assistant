@@ -1409,6 +1409,18 @@
         <member name="P:VibeCast.AppGame.Played">
             <summary>When it was played last.</summary>
         </member>
+        <member name="P:VibeCast.AppGame.Players">
+            <summary>How many can play it at once, or null when that isn't known. Since version 42.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Credit">
+            <summary>Whom to thank for <see cref="P:VibeCast.AppGame.About"/>, such as "Wikipedia, CC BY-SA 4.0". It is shown below it. Since version 42.</summary>
+        </member>
+        <member name="P:VibeCast.AppGame.Rating">
+            <summary>
+            What helps to choose it, such as "9/10 in Edge", or null when nothing is known. It may ask a service on the internet, so VibeCast calls it only for a
+            single game that somebody looks at. The plugin has to keep the answers. Since version 42.
+            </summary>
+        </member>
         <member name="T:VibeCast.Assistant">
             <summary>
             Answers what somebody says into the remote. VibeCast does commands such as "pause" and "open Netflix" itself, and what is said into a box to type in
@@ -1467,6 +1479,11 @@
         <member name="P:VibeCast.Assistant.Read">
             <summary>Reads a sentence of VibeCast aloud, such as why something failed, if the person has answers read aloud. Otherwise does nothing. Since version 41.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.TakeBack">
+            <summary>
+            They said "never mind", which VibeCast understands itself. Stops an answer that is being made, and says whether there was one. Since version 43.
+            </summary>
+        </member>
         <member name="T:VibeCast.PlanWish">
             <summary>What somebody wants to play for. Since version 39.</summary>
             <param name="Words">As somebody said it, or the name of what they chose.</param>
@@ -1506,6 +1523,9 @@
         </member>
         <member name="P:VibeCast.WishPlan.Wrong">
             <summary>Why there is nothing in it, in a sentence for the person that says what they can do. Null when it isn't known. Since version 41.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.TakenBack">
+            <summary>They took the wish back while they said it, so nothing is to be done. Since version 43.</summary>
         </member>
         <member name="T:VibeCast.CheckWish">
             <summary>What was found for a wish. Since version 39.</summary>

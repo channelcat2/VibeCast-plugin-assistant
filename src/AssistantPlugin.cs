@@ -54,7 +54,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Check = Checked, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Check = Checked, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, TakeBack = TakeBack, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
@@ -125,7 +125,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         if (_page is { Thinks: false, Offered: not null } asks && Wording.IsYes(words)) { Used(); asks.StartOffered(); return; }
         if (UsesNatural) Natural.Warm();
         Stay();
-        _leaves = false;
+        (_leaves, _undone) = (false, false);
         var rested = DateTime.UtcNow - _last;
         if (_talk is not null && _page is null && rested > Remembers) Forget();
         if (_talk is { } old && old.Size > (rested > Fresher ? Long : TooLong)) { old.Close(); _talk = null; }
@@ -223,6 +223,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
         tools.Changed += () => { if (Now()) _leaves = true; };
+        tools.TakenBack += () => { if (Now()) _undone = true; };
         tools.Shows += s => { if (Now()) _page!.Show(s); };
         tools.Offers += r => { if (Now()) _page!.Offer(r); };
         tools.Refused += w => { if (Now()) _page!.Refuse(w); };
@@ -234,6 +235,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             if (_talk == talk && e is null && _answer.Length > 0) { _past.Add((_asked, _answer.ToString())); if (_past.Count > 12) _past.RemoveAt(0); }
             if (e is null) _host.Log($"answered in {talk.Turns} turns, the first of it after {talk.Waited} ms, by {_with}: {talk.Steps}");
             if (!Now()) return;
+            if (_undone && e is null) { _host.Log("it was taken back"); Undone(); return; }
             if (_settings.Aloud && e is null && _sentences.Rest() is { } rest) Speak(rest);
             if (e is not null) { Failed(_page!, e); return; }
             _page!.Ended(e);
@@ -286,7 +288,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         var seen = _settings.History ? await _host.Guide.Seen(24, ct) : [];
         if (await Once(Planner.Brief, Planner.Ask(wish, DateTime.Now, seen), "a plan for a pack", ct, t => wrong = t.Message) is not { } answer) return new() { Wrong = wrong };
         var plan = Planner.Read(answer, wish);
-        _host.Log($"a plan for a pack: {plan.Titles.Count} titles, {plan.Searches.Count} searches, {plan.Games.Count} games");
+        _host.Log(plan.TakenBack ? "a plan for a pack: it was taken back" : $"a plan for a pack: {plan.Titles.Count} titles, {plan.Searches.Count} searches, {plan.Games.Count} games");
         return plan;
     }
     private async Task<IReadOnlyList<int>?> Checked(CheckWish wish, CancellationToken ct) =>
@@ -478,6 +480,24 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         };
         leaving.Start();
     }
+    /// <summary>VibeCast understood by itself that they want nothing any more, and says so. False when nothing is being answered.</summary>
+    private bool TakeBack()
+    {
+        if (_page is not { Thinks: true } page) return false;
+        StopAnswer();
+        if (page.Alone) _host.ShowOver(null);
+        return true;
+    }
+    /// <summary>The one who answers understood it. A page that was only opened for this goes away again.</summary>
+    private void Undone()
+    {
+        _undone = false;
+        _page!.Ended(null);
+        if (_page.Alone) { _host.ShowOver(null); _host.Tell("Okay, never mind", "", MenuIcons.Microphone); }
+        else _page.Instead("Okay, never mind.");
+    }
+    private bool _undone;
+
     internal void StopAnswer() { Hush(); _talk?.Stop(); }
     internal void Again() => Ask(_asked, sound: _settings.SendsSound ? _sound : null);
     internal bool LimitReached(Trouble? t) => UsesPlan && t?.Message.Contains("no usage left", StringComparison.Ordinal) == true;

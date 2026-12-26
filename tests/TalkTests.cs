@@ -26,6 +26,21 @@ public class TalkTests
     }
 
     [Fact]
+    public async Task TakenBackItEndsWithoutAWord()
+    {
+        var mind = new FakeMind([Want("never_mind")], [new Said("never asked for")]);
+        var tools = new Toolbox(_guide, () => default);
+        var (said, back, ended) = ("", 0, new List<Trouble?>());
+        tools.TakenBack += () => back++;
+        var talk = new Talk(mind, tools);
+        talk.Says += t => said += t;
+        talk.Ended += ended.Add;
+        await talk.Ask("something funny, never mind", "");
+        Assert.Equal(("", 1), (said, back));
+        Assert.Null(Assert.Single(ended));
+    }
+
+    [Fact]
     public async Task StoppedItForgetsTheQuestion()
     {
         var mind = new FakeMind([new Said("Well")]) { Hangs = true };

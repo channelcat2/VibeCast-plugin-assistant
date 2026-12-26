@@ -5,6 +5,13 @@ namespace VibeCast.Assist;
 
 public class PlannerTests
 {
+    [Fact]
+    public void AWishCanBeTakenBack()
+    {
+        Assert.True(Planner.Read("cancel | yes", Wish).TakenBack);
+        Assert.False(Planner.Read("name | Cancel\nfilm | Heat | 1995 | One city", Wish).TakenBack);
+    }
+
     private static readonly PlanWish Wish = new("old YouTube Poop videos", 30) { Games = ["Doom · DOS", "Myst · DOS", "Star Fox · Super Nintendo"] };
 
     [Fact]

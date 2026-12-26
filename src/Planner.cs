@@ -15,6 +15,8 @@ internal static class Planner
 
         First decide what the words ask for. Names of genres, memes, communities, channels, people and running jokes of the internet mean exactly that, however odd they look: "YouTube Poop" is the absurd remix genre of about 2006 to 2012 and has nothing to do with toilets or children, "let's plays" are videos and not games. When the words name a kind, such as videos, clips, movies, shows or games, give only that kind. When they fit several, mix those that can be won, most of what fits best.
 
+        They may have changed their mind while they spoke. When they took it back and want nothing now, as in "a pack of, actually never mind", "cancel" or "forget it", answer only: cancel | yes. When they corrected themselves, as in "comedies, actually no, horror", only the last wish counts. Something that is called so is no change of mind: "Nevermind by Nirvana" is an album.
+
         Answer with lines in these forms and nothing else, no headings and no blank lines:
         name | a short name for the pack, at most five words
         film | title | year | why, in at most nine words
@@ -75,6 +77,7 @@ internal static class Planner
             if (parts.Length < 2 || parts[1].Length == 0) continue;
             switch (parts[0].Trim('*', ' ').ToLowerInvariant())
             {
+                case "cancel": return new() { TakenBack = true };
                 case "name": name = Line(parts[1].Trim('“', '”', '"', '*'), 48); break;
                 case "film" or "series" when wish.Titles:
                     var series = parts[0].Contains("series", StringComparison.OrdinalIgnoreCase);

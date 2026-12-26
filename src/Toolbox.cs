@@ -35,10 +35,12 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public event Action<string>? Says;
     /// <summary>It was asked for something that the person has turned off: "history" or "screen".</summary>
     public event Action<string>? Refused;
+    /// <summary>They want nothing any more.</summary>
+    public event Action? TakenBack;
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Place?, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app";
+    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Undo = "never_mind", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app";
     /// <summary>Opens the search of an app, by its name for VibeCast, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<string, string, Task<string?>>? Seek { get; set; }
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
@@ -88,6 +90,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 + "Give words that are likely to be said there, for that is quick. Leave words out to read everything that is said, when it is a scene that you can't guess the words of.",
                 Shape([], ("words", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Up to 8 words or short phrases, any of which may be said there, in the language of the subtitles." }),
                     ("from_minute", A("integer", "Only from here.")), ("to_minute", A("integer", "Only until here.")))),
+            new(Undo, "They took their wish back while they said it, and want nothing now: \"put on a, actually never mind\", \"cancel\", \"forget it\". Not when they ask for something that is called so, such as Nevermind by Nirvana, and not when another wish follows, for then that one counts. Call it alone and write nothing: it ends your turn.", Shape([])),
             new(Go, "Goes to a place in what is on and lets it play from there. Only when they ask to go, skip or be shown something. This ends your turn.",
                 Shape(["say"], ("say", A("string", "One short sentence that is shown before it plays on, such as the answer to their question. No spoilers.")), ("at", A("string", "The time as h:mm:ss, a few seconds before the scene begins.")),
                     ("by_seconds", A("integer", "Instead of at: so many seconds on from here, or back when it is negative.")), ("back", A("boolean", "Instead of at: to where they were before you went somewhere.")))),
@@ -131,7 +134,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
         Videos => w.Input.Text("words") is { Length: > 0 } words ? $"Searching YouTube for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Searching YouTube",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => Begins(w.Input) is null ? "Opening it" : "Finding that part",
-        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", Hunt => w.Input.Text("app") is { } app && Nearby.Id(app) is not null ? $"Searching {app}" : "Searching", _ => "Working on it",
+        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Undo => "All right", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", Hunt => w.Input.Text("app") is { } app && Nearby.Id(app) is not null ? $"Searching {app}" : "Searching", _ => "Working on it",
     };
 
     /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
@@ -301,6 +304,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         ["note"] = script.Count == 0 ? "It has no subtitles that can be read. Go by the chapters, or by what you know of it, and say that the place is a guess."
                             : scene.Length == 0 ? "Nobody says that. Try other words, or read everything without words." : whole ? "Whatever comes after they_are_at is new to them." : "Only the lines that were on the screen so far, or a part of them. What isn't here may still be in it.",
                     }.ToJsonString(Plain));
+                case Undo:
+                    TakenBack?.Invoke();
+                    return Say("Nothing was done, and they were told so.") with { Ends = true };
                 case Go:
                     var here = await guide.Now();
                     if (!here.Playing) return No("Nothing is playing.");

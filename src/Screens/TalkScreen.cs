@@ -33,6 +33,8 @@ internal sealed class TalkScreen : Screen
     private Trouble? _trouble;
     private bool _busy, _moved;
     public bool Thinks => _busy;
+    /// <summary>Nothing was asked here before the last question.</summary>
+    public bool Alone => _column.Children.Count < 2;
     private int _at = -1; // The row in focus, or -1 for the buttons.
     private double _settled;
 
@@ -174,7 +176,7 @@ internal sealed class TalkScreen : Screen
     }
 
     /// <summary>Other words in the place of the answer, which is over with what they did.</summary>
-    private void Instead(string text)
+    internal void Instead(string text)
     {
         if (_turn is null || _words is not { } old || _turn.Children.IndexOf(old) is not (>= 0 and var at)) return;
         _turn.Children.RemoveAt(at);
