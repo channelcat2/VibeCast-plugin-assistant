@@ -90,7 +90,13 @@ internal sealed class Talk
             }
             var thought = Environment.TickCount64;
             _steps.Add($"{(sign > 0 ? sign : thought) - from} ms to the first sign, {thought - from} ms in all");
-            if (wants.Count == 0) { if (_mind.Unfinished) continue; _said = false; return; }
+            if (wants.Count == 0)
+            {
+                if (_mind.Unfinished) continue;
+                _said = false;
+                if (round == 0 && string.IsNullOrWhiteSpace(_words.ToString())) throw new Trouble("There was no answer. Try to say it another way.") { Note = "an empty answer" };
+                return;
+            }
             // All at once: each waits for something else.
             var results = await Task.WhenAll(wants.Select(w => Do(w, ct)));
             ct.ThrowIfCancellationRequested();

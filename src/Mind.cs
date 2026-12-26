@@ -28,6 +28,8 @@ public class Trouble(string say, bool settings = false) : Exception(say)
 {
     /// <summary>It is put right in the settings.</summary>
     public bool Settings { get; } = settings;
+    /// <summary>For the log: the number and code of the service, or what broke. Never words of anybody.</summary>
+    public string Note { get; set; } = settings ? "something in the settings" : "the service";
 }
 
 /// <summary>One thing the assistant can do in VibeCast. Shape is the JSON schema of its input.</summary>

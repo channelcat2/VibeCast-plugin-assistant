@@ -201,8 +201,9 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     /// <summary>It can't answer. Then a name is searched for, unless its matches are there already or that would end a film.</summary>
     private void Failed(TalkScreen page, Trouble e)
     {
-        _host.Log($"no answer: {(e.Settings ? "something in the settings" : "the service")}{(page.HasFound ? ", what was looked up stays" : "")}");
+        _host.Log($"no answer: {e.Note}{(page.HasFound ? ", what was looked up stays" : "")}");
         page.Ended(e);
+        if (_settings.Aloud) Speak(e.Message);
         if (_name is null || page.HasFound || _host.Playing) return;
         _host.Tell("Assistant", e.Message, MenuIcons.About);
         SearchInstead();
@@ -275,7 +276,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             _host.Log($"named {all.Count} titles for a game after {Environment.TickCount64 - began} ms");
             return all;
         }
-        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"named no titles for a game: {e.GetType().Name}"); return []; }
+        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"named no titles for a game: {Why(e)}"); return []; }
     }
 
     /// <summary>For what somebody wants to play for in their own words. The names of their games go along when games can be won.</summary>
@@ -290,19 +291,21 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private async Task<IReadOnlyList<int>?> Checked(CheckWish wish, CancellationToken ct) =>
         await Once(Planner.CheckBrief, Planner.Ask(wish), "a look at videos", ct) is { } answer ? Planner.ReadCheck(answer, wish.Found.Count) : null;
 
+    private static string Why(Exception e) => e is Trouble t ? t.Note : e.GetType().Name;
+
     /// <summary>One question that nobody sees. Null when there is no answer.</summary>
     private async Task<string?> Once(Brief brief, string ask, string about, CancellationToken ct)
     {
+        var began = Environment.TickCount64;
         try
         {
-            var began = Environment.TickCount64;
             if (UsesPlan && PlanModels.Length == 0 && AssistantSettings.Standin is null) await LoadPlanModels();
             var mind = await Task.Run(() => Mind(brief), ct);
             var answer = await Suggester.Answer(mind, ask, ct);
             _host.Log($"{about} after {Environment.TickCount64 - began} ms");
             return answer;
         }
-        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"{about}: {e.GetType().Name}"); return null; }
+        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"{about}: {Why(e)}, after {Environment.TickCount64 - began} ms"); return null; }
     }
 
     private string _with = ""; // The model and how much it thinks, for the log.

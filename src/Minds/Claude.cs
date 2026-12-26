@@ -84,7 +84,7 @@ internal sealed class Claude : IMind
         {
             try { if (!await pieces.MoveNextAsync()) break; }
             catch (AnthropicApiException e) { throw Wrong(e); }
-            catch (Exception e) when (!ct.IsCancellationRequested && e is AnthropicIOException or System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException) { throw new Trouble("Claude can't be reached right now. Check the internet connection and try again."); }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is AnthropicIOException or System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException) { throw new Trouble("Claude can't be reached right now. Check the internet connection and try again.") { Note = $"no connection, {e.GetType().Name}" }; }
             if (pieces.Current.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var text)) yield return new Said(text.Text);
             else if (pieces.Current.TryPickContentBlockStart(out var start) && start.ContentBlock.TryPickBetaServerToolUse(out _)) yield return new Browses("");
         }
@@ -101,7 +101,8 @@ internal sealed class Claude : IMind
                 yield return new Wants(use.ID, use.Name, (JsonObject)JsonSerializer.SerializeToNode(use.Input)!);
     }
 
-    private static Trouble Wrong(AnthropicApiException e)
+    private static Trouble Wrong(AnthropicApiException e) { var trouble = Told(e); trouble.Note = $"status {(int)e.StatusCode}"; return trouble; }
+    private static Trouble Told(AnthropicApiException e)
     {
         var said = e.Message;
         if (said.Contains("credit balance", StringComparison.OrdinalIgnoreCase)) return new("There is no credit left for Claude. Add some at platform.claude.com, or choose another one in the settings.", true);

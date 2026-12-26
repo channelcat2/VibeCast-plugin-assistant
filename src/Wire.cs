@@ -28,7 +28,13 @@ internal static class Wire
         with(ask.Headers);
         ask.Headers.Accept.ParseAdd("text/event-stream");
         using var answer = await Reach(() => Http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, stop.Token), ct);
-        if (!answer.IsSuccessStatusCode) throw wrong((int)answer.StatusCode, Parse(await Reach(() => answer.Content.ReadAsStringAsync(stop.Token), ct)));
+        if (!answer.IsSuccessStatusCode)
+        {
+            var (status, said) = ((int)answer.StatusCode, Parse(await Reach(() => answer.Content.ReadAsStringAsync(stop.Token), ct)));
+            var trouble = wrong(status, said);
+            trouble.Note = Note(status, said);
+            throw trouble;
+        }
         using var reader = new StreamReader(await answer.Content.ReadAsStreamAsync(stop.Token), Encoding.UTF8);
         var data = new StringBuilder();
         while (await Reach(() => reader.ReadLineAsync(stop.Token).AsTask(), ct) is { } line)
@@ -70,14 +76,22 @@ internal static class Wire
     private static async Task<T> Reach<T>(Func<Task<T>> what, CancellationToken ct)
     {
         try { return await what(); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new Trouble("The answer took too long. Try again."); }
-        catch (Exception e) when (e is HttpRequestException or IOException) { throw new Trouble("The internet can't be reached right now. Check the connection and try again."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new Trouble("The answer took too long. Try again.") { Note = "too slow" }; }
+        catch (Exception e) when (e is HttpRequestException or IOException) { throw new Trouble("The internet can't be reached right now. Check the connection and try again.") { Note = $"no connection, {(e as HttpRequestException)?.HttpRequestError.ToString() ?? e.GetType().Name}" }; }
     }
 
     private static JsonNode? Parse(string text)
     {
         try { return JsonNode.Parse(text); }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>The number, kind, code and field of a refusal. Not its sentence, for that may repeat what was asked.</summary>
+    internal static string Note(int status, JsonNode? body)
+    {
+        var error = body is JsonObject ? body["error"] as JsonObject ?? body : null;
+        static string? Sign(string? s) => s is { Length: > 0 and <= 80 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-' or '[' or ']') ? s : null;
+        return string.Join(", ", new[] { $"status {status}", Sign(error.Text("type")), Sign(error.Text("code")), Sign(error.Text("param")) is { } p ? $"about {p}" : null }.OfType<string>().Distinct());
     }
 
     /// <summary>The same few things go wrong with all of them.</summary>

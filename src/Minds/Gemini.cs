@@ -25,9 +25,10 @@ internal sealed class Gemini(string key, string model, Brief brief, string addre
         if (brief.Internet) tools.Add(new JsonObject { ["type"] = "google_search" });
         var body = new JsonObject
         {
-            ["model"] = model, ["input"] = Copy(), ["system_instruction"] = brief.Text, ["tools"] = tools, ["store"] = false, ["stream"] = true,
+            ["model"] = model, ["input"] = Copy(), ["system_instruction"] = brief.Text, ["store"] = false, ["stream"] = true,
             ["generation_config"] = new JsonObject { ["thinking_level"] = effort },
         };
+        if (tools.Count > 0) body["tools"] = tools;
         var (steps, done) = (new SortedDictionary<int, (JsonObject Step, StringBuilder Arguments)>(), false);
         await foreach (var e in Wire.Stream($"{address}/interactions", body, h => h.Add("x-goog-api-key", key), Wrong, ct))
         {

@@ -75,6 +75,28 @@ public class MindTests
         Assert.False(server.Asked[0].Body.Flag("store"));
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task WithoutToolsNoneAreNamed(bool plan)
+    {
+        // A plan for Play for it has none. An empty group of them made ChatGPT refuse every one.
+        string[] turn = ["""{"type":"response.output_text.delta","delta":"name | Heists"}""", """{"type":"response.completed","response":{"status":"completed","output":[]}}"""];
+        using var server = new Server(Server.Stream(turn));
+        var mind = new Responses(new("ChatGPT", server.Address, _ => Task.FromResult("key-2")) { Plan = plan }, "some-model", Planner.Brief);
+        mind.Hear("hello");
+        Assert.Equal("name | Heists", Said(await All(mind)));
+        Assert.Null(server.Asked[0].Body!["tools"]);
+    }
+
+    [Fact]
+    public async Task TheLogSaysWhyAndNotWhatWasAsked()
+    {
+        using var server = new Server((400, "application/json", """{"error":{"type":"invalid_request_error","code":"empty_array","param":"tools[0].tools","message":"No: my secret wish"}}"""));
+        var mind = new Responses(new("ChatGPT", server.Address, _ => Task.FromResult("key-2")) { Plan = true }, "some-model", Brief());
+        mind.Hear("my secret wish");
+        var e = await Assert.ThrowsAsync<Trouble>(() => All(mind));
+        Assert.Equal("status 400, invalid_request_error, empty_array, about tools[0].tools", e.Note);
+    }
+
     [Fact]
     public async Task GeminiSpeaksAndAsksForTools()
     {

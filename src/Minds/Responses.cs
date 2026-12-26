@@ -26,17 +26,19 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
     };
     protected override JsonObject Came(Result r) => new() { ["type"] = "function_call_output", ["call_id"] = r.Id, ["output"] = r.Wrong ? $"Error: {r.Text}" : r.Text };
 
-    private JsonArray Tools()
+    /// <summary>Null when there are none: a group without a tool in it is refused, and the whole question with it.</summary>
+    private JsonArray? Tools()
     {
         var own = new JsonArray([.. brief.Tools.Select(t => (JsonNode)new JsonObject { ["type"] = "function", ["name"] = t.Name, ["description"] = t.About, ["parameters"] = t.Shape.DeepClone(), ["strict"] = false })]);
-        var all = place.Plan ? new JsonArray(new JsonObject { ["type"] = "namespace", ["name"] = Group, ["description"] = "What there is to watch and play in VibeCast.", ["tools"] = own }) : own;
+        var all = place.Plan && own.Count > 0 ? new JsonArray(new JsonObject { ["type"] = "namespace", ["name"] = Group, ["description"] = "What there is to watch and play in VibeCast.", ["tools"] = own }) : own;
         if (brief.Internet) all.Add(new JsonObject { ["type"] = "web_search" });
-        return all;
+        return all.Count > 0 ? all : null;
     }
 
     public override async IAsyncEnumerable<Bit> Answer([EnumeratorCancellation] CancellationToken ct)
     {
-        var body = new JsonObject { ["model"] = model, ["instructions"] = brief.Text, ["input"] = Copy(), ["tools"] = Tools(), ["store"] = false, ["stream"] = true };
+        var body = new JsonObject { ["model"] = model, ["instructions"] = brief.Text, ["input"] = Copy(), ["store"] = false, ["stream"] = true };
+        if (Tools() is { } tools) body["tools"] = tools;
         if (place.Effort is { } effort) body["reasoning"] = new JsonObject { ["effort"] = effort };
         if (place.Fast && !_slow) body["service_tier"] = "fast";
         var key = await place.Key(ct);
@@ -56,11 +58,11 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
                     wants.Add(new(id, name, Json.Object(item.Text("arguments") ?? "") ?? new JsonObject { [Toolbox.Unreadable] = true }));
                     break;
                 case "response.completed": done = true; break;
-                case "response.incomplete": throw new Trouble("The answer broke off. Try again, or start over.");
-                case "response.failed": throw Wrong(200, e["response"]);
-                case "error": throw Wrong(200, e);
+                case "response.incomplete": throw new Trouble("The answer broke off. Try again, or start over.") { Note = "incomplete" };
+                case "response.failed": throw Noted(e["response"]);
+                case "error": throw Noted(e);
             }
-        if (!done) throw new Trouble("The answer broke off. Try again.");
+        if (!done) throw new Trouble("The answer broke off. Try again.") { Note = "broke off" };
         Items.AddRange(items);
         foreach (var w in wants) yield return w;
     }
@@ -86,6 +88,7 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
     private bool _slow;
     private sealed class TierRefused() : Trouble("ChatGPT has no fast mode for this model.");
 
+    private Trouble Noted(JsonNode? body) { var trouble = Wrong(200, body); trouble.Note = Wire.Note(200, body); return trouble; }
     private Trouble Wrong(int status, JsonNode? body)
     {
         if (status == 400 && place.Fast && !_slow && (body?["error"].Text("param") == "service_tier" || body?["error"].Text("message")?.Contains("service_tier", StringComparison.Ordinal) == true)) return new TierRefused();
