@@ -38,7 +38,9 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Place?, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads";
+    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app";
+    /// <summary>Opens the search of an app, by its name for VibeCast, which closes the assistant. Says what is wrong, or null.</summary>
+    public Func<string, string, Task<string?>>? Seek { get; set; }
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
     public Func<TimeSpan, Task<string?>>? Move { get; set; }
     /// <summary>Something about the player was changed, which they want to see.</summary>
@@ -102,6 +104,8 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                             ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("string", "An id from a tool."), ["find"] = A("string", "Instead of id: the exact title."), ["kind"] = One("With find.", ["film", "series"]), ["year"] = A("integer", "With find.") },
                         },
                     }))),
+            new(Hunt, "Opens an app at its own search for these words, and leaves the person there. When they ask to search in an app, and for anything in Twitch and Instagram, which the other tools can't look into. This ends your turn: write nothing with it.",
+                Shape(["app", "words", "asked"], ("app", One("The one they named, or the one they are in.", Nearby.Searches)), ("words", A("string", "What to search for, without the name of the app.")), ("asked", A("boolean", "true when they told you to search or open it. false when they only named or described something.")))),
             new(Coming, "Shows what is being downloaded now and what came lately, with covers and progress that goes on by itself.", Shape([])),
             new(Show, "Shows a row of cards with artwork that the person can pick with the remote. Name each by the id that a tool returned, or by its exact title in find: VibeCast looks it up and leaves out what isn't there, so you don't have to call find first. That is much quicker, so do it for all titles you know. Do it once for each kind of thing, such as films, videos and games, with 3 to 8 cards each, the best first. " + (says ? "Your answer goes into say of the first one: this ends your turn." : "Write your answer before you call it: this ends your turn."),
                 Shape(["title", "picks"], [.. says ? new[] { ("say", A("string", "Your answer, one to three sentences, in the first row only. It is shown over the rows and may be read aloud.")) } : [], ("title", A("string", "Two to five words over the row.")),
@@ -127,7 +131,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
         Videos => w.Input.Text("words") is { Length: > 0 } words ? $"Searching YouTube for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Searching YouTube",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => Begins(w.Input) is null ? "Opening it" : "Finding that part",
-        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", _ => "Working on it",
+        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", Hunt => w.Input.Text("app") is { } app && Nearby.Id(app) is not null ? $"Searching {app}" : "Searching", _ => "Working on it",
     };
 
     /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
@@ -348,6 +352,12 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]) { Places = places });
                     if (o["replies"] is JsonArray replies) Offers?.Invoke([.. replies.OfType<JsonValue>().Select(r => r.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 60).Take(3)]);
                     return Say(lost.Count > 0 ? $"Shown, without what can't be found here: {string.Join("; ", lost)}. If you mentioned one of these, say in a short sentence that it isn't available." : "Shown.") with { Lost = lost };
+                case Hunt:
+                    if (o.Text("words")?.Trim() is not { Length: > 0 } sought || Nearby.Id(o.Text("app")) is not { } where) return No("words is missing, or app is none that can be searched.");
+                    if (Seek is null) return No("Not possible now.");
+                    if (o.Flag("asked") != true && (await guide.Now()).Playing) return No("Something is playing, which this would end, and they didn't ask for that. Answer in a sentence, or show cards.");
+                    if (await Seek(sought.Length > 200 ? sought[..200] : sought, where) is { } stuck) return No(stuck);
+                    return Say($"{o.Text("app")} shows what it finds.") with { Ends = true };
                 case Open:
                     var which1 = await Meant(o, ct);
                     if (which1.Count == 0) return No("This can't be found. Look for it with find, and say so if it isn't there.");

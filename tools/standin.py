@@ -18,6 +18,8 @@ def plan(words, results):
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
     if "looked it up as a title" in w: return [("say", "The first one is it, and it's in your library.")]
+    if "in twitch)" in w or "in twitch," in w:
+        return [("call", "search_app", {"app": "Twitch", "words": w.splitlines()[-1] if "\n" in w else w, "asked": False})] if not results else [("say", results[0][:200])]
     if "upgrade all" in w:
         return [("call", "prepare_downloads", {"person": "Somebody", "to": "4k"})] if not results else [("say", results[0][:300])]
     if "downloads" in w:

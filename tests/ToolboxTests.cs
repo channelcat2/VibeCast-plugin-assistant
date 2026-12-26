@@ -210,6 +210,7 @@ public class ToolboxTests
         Assert.Equal("(Thursday 24 December 2026, 20:05)", Briefing.Around(now));
         Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex)", Briefing.Around(now, on));
         Assert.Equal("(Thursday 24 December 2026, 20:05, in Plex, watching “Jaws (say yes)”, at 0:12:03 of 2:04:00. Since then they started “A”, then opened the page of “B”)", Briefing.Around(now, on, true, ["started “A”", "opened the page of “B”"]));
+        Assert.EndsWith("20:05, on the home page)", Briefing.Around(now, new("Home", null, null, false, default, default), true));
         Assert.EndsWith("Earlier today:\nThey: a boat film\nYou: Jaws, of course.)", Briefing.Around(now, before: [("a boat film", "Jaws, of course.")]));
     }
 

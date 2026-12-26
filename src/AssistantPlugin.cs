@@ -139,7 +139,8 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         (_asked, _sound) = (words, sound);
         // Only a name, at the beginning: that is looked up at once, so that it takes no longer than a search.
         _name = begins && spoken ? Wording.Name(words, IsTitle) : null;
-        var looks = _name is { } name ? LookUp(name.Words, name.App) : null;
+        var here = Here();
+        var looks = _name is { } name ? LookUp(name.Words, name.App, here) : null;
         _sentences = new();
         _page.Ask(words);
         _last = DateTime.UtcNow;
@@ -159,13 +160,13 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             talk = _talk;
         }
         catch (Trouble e) { if (_page == page0 && _asked == words) Failed(page0, e); return; }
-        // The app is named only when they let it see the screen, and what plays only after they have asked about it.
-        var on = _settings.Screen ? await _host.Guide.Now() : null;
+        // The app always goes along, for that is where they expect it to look. What plays only when they let it see the screen, and have asked about it.
+        var on = await here;
         if (_talk != talk || _page is null || _asked != words) return;
         if (looks is not null && await looks is { Count: > 0 } known && _talk == talk && _page == page0 && _asked == words)
-            note += $"\n(They said only this. VibeCast has looked it up as a title, and they see these cards already: {_tools!.Known(known)} If one of them is what they mean, say so in one short sentence and call nothing. Call open only when their words ask for it to start. If they mean something else, answer that as usual.)";
+            note += $"\n(They said only this. VibeCast has looked it up as a title, and they see these cards already: {_tools!.Known(known)} If one of them is what they mean, or these are what they want to choose from, say so in one short sentence and call nothing. Call open only when their words ask for it to start. If they mean something else, answer that as usual.)";
         if (_talk != talk || _page != page0 || _asked != words) return;
-        var around = Briefing.Around(DateTime.Now, on, talk.Looked, _did, recalls);
+        var around = Briefing.Around(DateTime.Now, on, _settings.Screen && talk.Looked, _did, recalls);
         _did.Clear();
         _answer.Clear();
         await talk.Ask(words, around + note, sound);
@@ -174,13 +175,22 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private Toolbox? _tools;
     private (string Words, string? App)? _name;
 
+    /// <summary>Where they are. Null when a page doesn't say so soon.</summary>
+    private async Task<ScreenNow?> Here()
+    {
+        try { return await _host.Guide.Now().WaitAsync(TimeSpan.FromSeconds(1.5)); }
+        catch (TimeoutException) { _host.Log("the open app did not say what it shows"); return null; }
+    }
+
     /// <summary>What is called so. Nothing when that takes long, for the one who answers can look it up too.</summary>
-    private async Task<IReadOnlyList<Pick>> LookUp(string words, string? app)
+    private async Task<IReadOnlyList<Pick>> LookUp(string words, string? named, Task<ScreenNow?> here)
     {
         var (page, from) = (_page, Environment.TickCount64);
         try
         {
-            var found = await _host.Guide.Find(words, app == "youtube" ? PickKind.Video : null, 8).WaitAsync(TimeSpan.FromSeconds(2.5));
+            // More of each than is shown when it is sorted by where they are.
+            var app = Nearby.Of(named, await here);
+            var found = Nearby.Sort(await _host.Guide.Find(words, named == "youtube" ? PickKind.Video : null, app is null ? 8 : 24).WaitAsync(TimeSpan.FromSeconds(2.5)), words, app, 8);
             _host.Log($"looked up a name: {found.Count} found after {Environment.TickCount64 - from} ms");
             if (found.Count > 0 && _page == page) page?.Found(new("Found", [.. found.Select(p => (p, ""))]));
             return found;
@@ -207,7 +217,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private Talk Begin(IMind mind)
     {
-        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Log = _host.Log };
+        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Seek = SearchIn, Log = _host.Log };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
@@ -418,6 +428,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         _page.Show(new(how == "play" && p.Plays ? "Starting now" : "Opening now", [(p, "")]) { Starts = how == "play", Places = place is null ? null : new Dictionary<string, Place> { [p.Id] = place } });
         (_opens, _leaves) = ((p, how, place), true);
         return Task.FromResult<string?>(null);
+    }
+
+    /// <summary>Leaves for the search of an app. What was paused is left for it, so it stays paused.</summary>
+    private async Task<string?> SearchIn(string words, string app)
+    {
+        (_resume, _goes) = (null, null);
+        _host.ShowOver(null);
+        if (await _host.Guide.Search(words, app) is not { } wrong) { _did.Add($"were taken to the search of {app} for “{words}”"); return null; }
+        _host.Tell("Assistant", wrong, MenuIcons.About);
+        return wrong;
     }
 
     /// <summary>Goes there at once, so that the picture is there behind the answer. It plays on when the page closes.</summary>

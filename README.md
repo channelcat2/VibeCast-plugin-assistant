@@ -16,7 +16,7 @@ Answers are read aloud with a natural voice that is made on the PC. Its files (3
 
 With Gemini, and with one of the models of ChatGPT, it can also send the recording of your voice instead of only the words. That is off until you turn it on. During a film or an episode you can ask "who is that?" or "what did they just say?", or say "skip to the part where they find the boat" and "make it better quality".
 
-What was watched and what is on the screen are only sent after the person has turned that on. Keys and sign-ins are encrypted for the Windows user, and are never logged.
+The name of the open app goes along with each question, so that it is searched first. What was watched and what is on the screen are only sent after the person has turned that on. Keys and sign-ins are encrypted for the Windows user, and are never logged.
 
 - The ChatGPT plan is used through OpenAI's own [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart).
 - Anthropic and Google don't offer such a sign-in to apps like this one, so there it is a key.

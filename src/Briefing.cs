@@ -43,6 +43,9 @@ internal static class Briefing
         - Be quick: they are waiting. When you know titles that fit, answer at once and give them to show, or the one to open, by title in find, without calling the tool find before. VibeCast looks each up and shows only what is there. You are told what is missing.
         - Use the tool find first only when the answer depends on what is there, such as what their library has of somebody. If they want something in particular that isn't there, say so plainly.
         - For YouTube, use the tool youtube when they want the newest, a certain length, something live or the best of several: "the newest video of …", "a long one about …". Compare what comes back by who made it, how old it is and what it says of itself, and don't just take the first. A question that such a list answers, such as "has … put out anything this week", you can answer from it.
+        - What stands in brackets says where they are, and that is where they expect you to look when their words don't say. In YouTube, "5.1 test" is a search for videos: show those. In Plex their own library comes first, in a streaming app what is on it (see where), in Retro games, Steam or Xbox games their games, on the page of films and series such as Discover those. On the home page and the search page nothing comes first.
+        - Their words go before the place. An app they name is where you look. The name of a film or series that is in their library means that one, also in YouTube, unless they ask for a trailer, a clip or a review. When nothing where they are fits, look everywhere, and don't make a point of it.
+        - search_app opens the search of an app itself. Use it when they ask to search there, and in Twitch and Instagram for whatever they want from there, since no other tool can look into these. Elsewhere cards are better.
         - "where" says where a title is; empty means its page will tell. Prefer their own library when it fits as well.
         - Use the internet for what is new, for facts you are not sure of, for what is on lately and for themes you know too little about. Then look up what you found with find.
         - Most wishes need one round of tools, and hardly any more than two. Each round makes them wait for seconds, so ask for everything at once: when one mood may not be enough, call suggest several times side by side, with different values, and take the best of all. Don't call it again because the first titles could be a little better: fill up with titles you know. The internet takes long, so don't use it for what you know.
@@ -57,7 +60,7 @@ internal static class Briefing
     public static readonly string Along = Text.Replace(Before, "- Otherwise, to suggest something, call show, once for each kind and all at once. Your words go into say of the first one, for what you write before or between tools is not seen by the person.", StringComparison.Ordinal);
 
     /// <summary>What goes along with each question.</summary>
-    /// <param name="on">The app that is in front, when they allow that to be seen.</param>
+    /// <param name="on">What is in front. Its app always goes along, as that is where they expect something to be looked for.</param>
     /// <param name="title">With what plays there too, once they have asked about it.</param>
     /// <param name="did">What they did with what was suggested, since they last said something.</param>
     /// <param name="before">What was said earlier, when that is a conversation of its own by now.</param>
@@ -65,7 +68,7 @@ internal static class Briefing
     {
         static string Line(string s, int most) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is var t && t.Length > most ? t[..most] + "…" : t;
         var text = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
-        if (on is not null) text += $", in {on.App}";
+        if (on is not null) text += on.App switch { "Home" => ", on the home page", "Search" => ", on the search page", _ => $", in {on.App}" };
         if (on is { Title: { Length: > 0 } name } && title) text += $", {(on.Playing ? "watching" : "at the page of")} “{Line(name, 120)}”{(on.Length > TimeSpan.Zero ? $", at {Toolbox.Clock(on.At)} of {Toolbox.Clock(on.Length)}" : "")}";
         if (did is { Count: > 0 }) text += ". Since then they " + string.Join(", then ", did.TakeLast(6).Select(d => Line(d, 140)));
         if (before is { Count: > 0 }) text += ". Earlier today:\n" + string.Join('\n', before.Select(b => $"They: {Line(b.Asked, 300)}\nYou: {Line(b.Said, 400)}"));
