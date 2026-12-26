@@ -1214,6 +1214,12 @@
         <member name="M:VibeCast.IGuide.Find(System.String,System.Nullable{VibeCast.PickKind},System.Int32,System.Threading.CancellationToken)">
             <summary>By name, or for videos by any words.</summary>
         </member>
+        <member name="M:VibeCast.IGuide.Videos(VibeCast.Core.VideoWish,System.Threading.CancellationToken)">
+            <summary>
+            Videos of YouTube, by any words, and by how new, how long or how well known they are. The detail says who made it, how often it was watched and how
+            long ago it came out, and about is the beginning of its description. Throws when YouTube does not answer. Since version 36.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Suggest(VibeCast.PickWish,System.Threading.CancellationToken)">
             <summary>Films and series that fit a mood. All of it is worked out on this PC.</summary>
         </member>
@@ -1367,7 +1373,7 @@
             <summary>The controller, while it is one.</summary>
         </member>
         <member name="P:VibeCast.InHand.Holds">
-            <summary>A remote without a Menu button, where OK is held for that.</summary>
+            <summary>A remote without a Menu button, where Input opens the menu.</summary>
         </member>
         <member name="M:VibeCast.InHand.Name(VibeCast.Nav)">
             <summary>What the button for this is called, such as "Enter", "OK" or "✕". Null when what is used has none.</summary>
