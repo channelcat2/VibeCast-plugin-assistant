@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using VibeCast.Core;
 
 namespace VibeCast.Assist;
 
@@ -37,7 +38,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Place?, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads";
+    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads";
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. Says what is wrong, or null.</summary>
     public Func<TimeSpan, Task<string?>>? Move { get; set; }
     /// <summary>Something about the player was changed, which they want to see.</summary>
@@ -64,6 +65,10 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 + "For films and series use an exact title, one at a time. For kind video use words as you would type them into YouTube, such as \"cozy fireplace 4k 3 hours\" or \"christmas jazz\"; music, concerts and trailers are videos too. "
                 + "For games use a name, a console or a genre. Returns ids, which are what the other tools want. Call it several times at once when you look for several things.",
                 Shape(["words"], ("words", A("string", "What to look for.")), ("kind", One("Only this. Leave it out for all.", ["film", "series", "episode", "video", "game"])), ("most", A("integer", "How many, 8 unless said otherwise.")))),
+            new(Videos, "Searches YouTube, when which video it is matters: the newest, the longest, the most watched, a live stream, one in 4K, or the best of several about a subject. Returns for each its title, who made it, how often it was watched, how long ago it came out, its minutes and the beginning of its description, so that you can compare them and choose. "
+                + "Leave out what is obviously not meant, such as reactions or copies by others when they want the original. When any fitting video will do, give its words to show or open in find instead, which is quicker.",
+                Shape(["words"], ("words", A("string", "As you would type them into YouTube, without words for order, age or length.")), ("order", One("best unless they want something else.", ["best", "newest", "most_seen"])), ("length", One("short is under 4 minutes, medium 4 to 20, long more than 20.", ["short", "medium", "long"])),
+                    ("since", One("Only what came out in this time.", ["day", "week", "month", "year"])), ("live", A("boolean", "Only what is live now.")), ("in_4k", A("boolean", "Only videos in 4K.")), ("most", A("integer", "How many, 12 unless said otherwise.")))),
             new(Suggest, "Finds films and series that fit a mood, from a catalogue of thousands, best first and already sorted for this person's taste. Best for \"something funny\" or \"a tense series\". It knows no themes: for those think of fitting titles and use find.",
                 Shape([], ("kind", One("Leave it out for both.", ["film", "series"])), ("genre", One("One genre.", genres)), ("light", A("number", "-1 dark to 1 light.")), ("tense", A("number", "-1 calm to 1 tense.")),
                     ("think", A("number", "-1 pure fun to 1 thoughtful.")), ("hidden", A("number", "-1 very well known to 1 hidden gems.")), ("most_minutes", A("integer", "No longer than this.")), ("from_year", A("integer", "")), ("to_year", A("integer", "")),
@@ -120,6 +125,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public static string Doing(Wants w) => w.Name switch
     {
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
+        Videos => w.Input.Text("words") is { Length: > 0 } words ? $"Searching YouTube for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Searching YouTube",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => Begins(w.Input) is null ? "Opening it" : "Finding that part",
         Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", _ => "Working on it",
     };
@@ -238,6 +244,13 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 case Find:
                     if (o.Text("words") is not { } words || string.IsNullOrWhiteSpace(words)) return No("words is missing.");
                     return Say(List(await guide.Find(words.Length > 200 ? words[..200] : words, Kind(), Most(8), ct)));
+                case Videos:
+                    if (o.Text("words")?.Trim() is not { Length: > 0 } about) return No("words is missing.");
+                    return Say(List(await guide.Videos(new(about.Length > 200 ? about[..200] : about)
+                    {
+                        Order = o.Text("order") switch { "newest" => VideoOrder.Newest, "most_seen" => VideoOrder.MostSeen, _ => VideoOrder.Best }, Length = Enum.TryParse<VideoLength>(o.Text("length"), true, out var length) ? length : VideoLength.Any,
+                        Since = Enum.TryParse<VideoAge>(o.Text("since"), true, out var since) ? since : VideoAge.Any, Live = o.Flag("live") == true, Sharp = o.Flag("in_4k") == true, Most = Most(12),
+                    }, ct)));
                 case Suggest:
                     if (o.Text("genre") is { } g && !guide.Genres.Contains(g, StringComparer.OrdinalIgnoreCase)) return No($"There is no genre {g}.");
                     double Part(string name) => Math.Clamp(o.Number(name) ?? 0, -1, 1);

@@ -36,6 +36,20 @@ public class ToolboxTests
     }
 
     [Fact]
+    public async Task ItSearchesYouTubeAndCanOpenWhatItFinds()
+    {
+        var (box, opened) = (Box(), new List<string>());
+        box.Act = (p, how, _) => { opened.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); };
+        Assert.True((await box.Run(Want("youtube", """{"order":"newest"}"""), default)).Wrong);
+        var found = (await box.Run(Want("youtube", """{"words":" black holes ","order":"newest","length":"long","since":"week","in_4k":true,"most":99}"""), default)).Text;
+        foreach (var part in new[] { "video:1", "Black holes", "Somebody · 2M views · 3 days ago", "What we know", "\"minutes\":42" }) Assert.Contains(part, found);
+        await box.Run(Want("youtube", """{"words":"rockets","live":true,"order":"nonsense","length":"nonsense"}"""), default);
+        Assert.Equal(["videos black holes Newest Long Week False True 30", "videos rockets Best Any Any True False 12"], _guide.Asked);
+        Assert.False((await box.Run(Want("open", """{"id":"video:1","how":"play","asked":true}"""), default)).Wrong);
+        Assert.Equal(["play video:1"], opened);
+    }
+
+    [Fact]
     public async Task WhatWasWatchedIsSentOnlyWhenAllowed()
     {
         var (box, refused) = (Box(), new List<string>());

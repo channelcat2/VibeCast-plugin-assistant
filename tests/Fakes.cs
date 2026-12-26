@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;
+using VibeCast.Core;
 
 namespace VibeCast.Assist;
 
@@ -28,6 +29,11 @@ internal sealed class FakeGuide : IGuide
         Asked.Add($"find {words} {kind} {most}");
         if (Fails is not null) throw Fails;
         return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null }, Film(2)]);
+    }
+    public Task<IReadOnlyList<Pick>> Videos(VideoWish wish, CancellationToken ct = default)
+    {
+        Asked.Add($"videos {wish.Words} {wish.Order} {wish.Length} {wish.Since} {wish.Live} {wish.Sharp} {wish.Most}");
+        return Task.FromResult<IReadOnlyList<Pick>>([new("video:1", PickKind.Video, "Black holes") { Detail = "Somebody · 2M views · 3 days ago", About = "What we know", Minutes = 42, Plays = true }]);
     }
     public Task<IReadOnlyList<Pick>> Suggest(PickWish wish, CancellationToken ct = default) { Asked.Add($"suggest {wish.Kind} {wish.Genre} {wish.Light} {wish.MostMinutes}"); return Task.FromResult<IReadOnlyList<Pick>>([Film(3)]); }
     public IReadOnlyList<string> Genres => ["Comedy", "Drama"];
