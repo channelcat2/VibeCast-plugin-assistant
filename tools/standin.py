@@ -20,6 +20,16 @@ def plan(words, results):
     if "slow" in w: time.sleep(12)
     if ", never mind" in w: # What VibeCast itself is not sure of.
         return [("say", "cancel | yes")] if "they want a pack of this" in w else [("call", "never_mind", {})]
+    if "what was found:" in w:
+        # As the real one is asked to: shorts are shorts, static is nothing, and what everybody quotes comes first.
+        found = re.findall(r"^(\d+)\. (.*)$", w.split("what was found:")[1], re.M); two = "\n2. " in w.split("what was found:")[0]
+        shorts = [n for n, t in found if "short film" in t and "reaction" not in t]; bad = [n for n, t in found if n not in shorts and not re.search("static|white noise|reaction", t)]
+        shorts.sort(key=lambda n: "oscar" not in dict(found)[n]); bad.sort(key=lambda n: "friday" not in dict(found)[n])
+        great = [f"great | {n} | Won an Oscar" for n in shorts if "oscar" in dict(found)[n]] + [f"great | {bad[0]} | Everybody still sings it"] if bad else []
+        return [("say", "\n".join([f"group | 1 | {', '.join(bad)}"] + ([f"group | 2 | {', '.join(shorts)}"] if two else []) + great))]
+    if "they want a pack of this" in w and "terrible" in w:
+        parts = "%" in w
+        return [("say", "name | Trash and treasure\n" + ("group | Terrible videos | 90 | common | uncommon\n" if parts else "") + "video | worst music video ever | best | any\nvideo | terrible local commercials | best | any\n" + ("group | Acclaimed shorts | 10 | epic | legendary\nvideo | oscar winning short film | best | any\n" if parts else ""))]
     if "they want a pack of this" in w:
         return [("say", "name | Heists of the nineties\nfilm | Heat | 1995 | two men who can't stop\nfilm | Ronin | 1998 | the best car chases\nfilm | Jackie Brown | 1997 | everybody fools everybody\nfilm | The Usual Suspects | 1995 | who is it\nfilm | Out of Sight | 1998 | a thief and a marshal\nfilm | Entrapment | 1999 | lasers\nvideo | bank heist scene | best | short\n")]
     if "looked it up as a title" in w: return [("say", "The first one is it, and it's in your library.")]
@@ -93,9 +103,20 @@ class Standin(BaseHTTPRequestHandler):
     def pieces(self, text):
         for p in re.findall(r"\S+\s*", text): time.sleep(0.035); yield p
 
+    def videos(self, query):
+        """In place of YouTube (VIBECAST_YOUTUBE), with the noise that a real search has."""
+        if "short film" in query: names = [("Color TV Static White Noise", "Sleep Sounds", "41M views"), ("The Phone Call, short film with an Oscar", "Shorts", "2.1M views"), ("Two Strangers, short film", "Festival", "310K views"), ("Reaction to an Oscar short film", "Reacts", "90K views"), ("The Last Lamp, short film", "Student Films", "12K views"), ("Salt, animated short film", "Studio", "800K views")]
+        elif "commercial" in query: names = [(f"Terrible local commercial number {i}", "Channel 6", f"{i * 7}K views") for i in range(1, 15)]
+        else: names = [("10 hours of TV static", "Noise", "9M views"), ("Friday, the worst music video ever", "Rebecca", "170M views")] + [(f"Bad music video number {i}", "Anybody", f"{i * 3}K views") for i in range(1, 16)]
+        import hashlib
+        items = [{"videoRenderer": {"videoId": hashlib.md5(t.encode()).hexdigest()[:11], "title": {"runs": [{"text": t}]}, "ownerText": {"runs": [{"text": c}]}, "lengthText": {"simpleText": "3:20"}, "shortViewCountText": {"simpleText": v}, "publishedTimeText": {"simpleText": "9 years ago"}}} for t, c, v in names]
+        out = json.dumps({"contents": items}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+
     def do_POST(self):
         global count
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "youtubei" in self.path: return self.videos(body["query"])
         count += 1
         if FOLDER:
             os.makedirs(FOLDER, exist_ok=True)
