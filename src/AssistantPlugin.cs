@@ -54,7 +54,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Check = Checked, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, TakeBack = TakeBack, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Judge = Judges, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, TakeBack = TakeBack, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
@@ -288,11 +288,15 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         var seen = _settings.History ? await _host.Guide.Seen(24, ct) : [];
         if (await Once(Planner.Brief, Planner.Ask(wish, DateTime.Now, seen), "a plan for a pack", ct, t => wrong = t.Message) is not { } answer) return new() { Wrong = wrong };
         var plan = Planner.Read(answer, wish);
-        _host.Log(plan.TakenBack ? "a plan for a pack: it was taken back" : $"a plan for a pack: {plan.Titles.Count} titles, {plan.Searches.Count} searches, {plan.Games.Count} games");
+        _host.Log(plan.TakenBack ? "a plan for a pack: it was taken back" : $"a plan for a pack: {plan.Titles.Count} titles, {plan.Searches.Count} searches, {plan.Games.Count} games, {plan.Groups.Count} groups");
         return plan;
     }
-    private async Task<IReadOnlyList<int>?> Checked(CheckWish wish, CancellationToken ct) =>
-        await Once(Planner.CheckBrief, Planner.Ask(wish), "a look at videos", ct) is { } answer ? Planner.ReadCheck(answer, wish.Found.Count) : null;
+    private async Task<IReadOnlyList<Judged>?> Judges(JudgeWish wish, CancellationToken ct)
+    {
+        if (await Once(Planner.JudgeBrief, Planner.Ask(wish), "a look at videos", ct) is not { } answer || Planner.ReadJudged(answer, wish) is not { } all) return null;
+        _host.Log($"a look at videos: {all.Count} of {wish.Found.Count} fit, {string.Join(" and ", all.GroupBy(a => a.Group).OrderBy(g => g.Key).Select(g => g.Count()))} in each group, {all.Count(a => a.Why.Length > 0)} with a reason");
+        return all;
+    }
 
     private static string Why(Exception e) => e is Trouble t ? t.Note : e.GetType().Name;
 

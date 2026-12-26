@@ -1476,6 +1476,12 @@
         <member name="P:VibeCast.Assistant.Check">
             <summary>Looks through what a search found, and gives the places of those that are what was meant, the best first. Null when it can't. Since version 39.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.Judge">
+            <summary>
+            Looks through what a search found, leaves out what isn't meant, and puts the rest into the groups of the plan, in each the greatest thrill to win first. Used in
+            place of <see cref="P:VibeCast.Assistant.Check"/>. Null when it can't. Since version 44.
+            </summary>
+        </member>
         <member name="P:VibeCast.Assistant.Read">
             <summary>Reads a sentence of VibeCast aloud, such as why something failed, if the person has answers read aloud. Otherwise does nothing. Since version 41.</summary>
         </member>
@@ -1518,6 +1524,12 @@
         <member name="P:VibeCast.WishPlan.Name">
             <summary>A short name for it, such as "YouTube Poop classics".</summary>
         </member>
+        <member name="P:VibeCast.WishPlan.Groups">
+            <summary>The parts that the wish has, such as mostly this and a little of that. Empty when it is all one. In each group, titles and games are the greatest thrill first. Since version 44.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.GameGroups">
+            <summary>The place in <see cref="P:VibeCast.WishPlan.Groups"/> of each of <see cref="P:VibeCast.WishPlan.Games"/>, or empty. Since version 44.</summary>
+        </member>
         <member name="P:VibeCast.WishPlan.Games">
             <summary>Places in <see cref="P:VibeCast.PlanWish.Games"/>.</summary>
         </member>
@@ -1537,6 +1549,60 @@
         </member>
         <member name="P:VibeCast.CheckWish.Found">
             <summary>Each with its title and channel.</summary>
+        </member>
+        <member name="T:VibeCast.WishGroup">
+            <summary>One part of a wish. Since version 44.</summary>
+            <param name="Name">A few words, such as "terrible videos".</param>
+            <param name="Share">Of what comes out of the packs, from 0 to 1.</param>
+        </member>
+        <member name="M:VibeCast.WishGroup.#ctor(System.String,System.Double)">
+            <summary>One part of a wish. Since version 44.</summary>
+            <param name="Name">A few words, such as "terrible videos".</param>
+            <param name="Share">Of what comes out of the packs, from 0 to 1.</param>
+        </member>
+        <member name="P:VibeCast.WishGroup.Name">
+            <summary>A few words, such as "terrible videos".</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.Share">
+            <summary>Of what comes out of the packs, from 0 to 1.</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.From">
+            <summary>How rare the commonest of it should be, from 0 for common to 4 for legendary.</summary>
+        </member>
+        <member name="P:VibeCast.WishGroup.To">
+            <summary>How rare the rarest of it should be.</summary>
+        </member>
+        <member name="T:VibeCast.JudgeWish">
+            <summary>What was found for a wish, to be judged. Since version 44.</summary>
+            <param name="Found">Each with its title, channel, length, views and age, and how its description begins.</param>
+        </member>
+        <member name="M:VibeCast.JudgeWish.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>What was found for a wish, to be judged. Since version 44.</summary>
+            <param name="Found">Each with its title, channel, length, views and age, and how its description begins.</param>
+        </member>
+        <member name="P:VibeCast.JudgeWish.Found">
+            <summary>Each with its title, channel, length, views and age, and how its description begins.</summary>
+        </member>
+        <member name="T:VibeCast.Judged">
+            <summary>One that is meant. Since version 44.</summary>
+            <param name="Place">In <see cref="P:VibeCast.JudgeWish.Found"/>.</param>
+            <param name="Group">In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</param>
+            <param name="Why">What makes it great, only when that is known. Mostly empty.</param>
+        </member>
+        <member name="M:VibeCast.Judged.#ctor(System.Int32,System.Int32,System.String)">
+            <summary>One that is meant. Since version 44.</summary>
+            <param name="Place">In <see cref="P:VibeCast.JudgeWish.Found"/>.</param>
+            <param name="Group">In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</param>
+            <param name="Why">What makes it great, only when that is known. Mostly empty.</param>
+        </member>
+        <member name="P:VibeCast.Judged.Place">
+            <summary>In <see cref="P:VibeCast.JudgeWish.Found"/>.</summary>
+        </member>
+        <member name="P:VibeCast.Judged.Group">
+            <summary>In <see cref="P:VibeCast.JudgeWish.Groups"/>, or 0 without any.</summary>
+        </member>
+        <member name="P:VibeCast.Judged.Why">
+            <summary>What makes it great, only when that is known. Mostly empty.</summary>
         </member>
         <member name="T:VibeCast.SuggestWish">
             <summary>What titles are wanted for. Since version 37.</summary>
@@ -1567,6 +1633,9 @@
         </member>
         <member name="P:VibeCast.Suggestion.Why">
             <summary>A few words for whoever gets it.</summary>
+        </member>
+        <member name="P:VibeCast.Suggestion.Group">
+            <summary>The place in <see cref="P:VibeCast.WishPlan.Groups"/>. Since version 44.</summary>
         </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>

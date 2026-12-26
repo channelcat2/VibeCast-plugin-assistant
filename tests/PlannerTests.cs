@@ -42,10 +42,25 @@ public class PlannerTests
     }
 
     [Fact]
-    public void Numbers_of_videos_are_read()
+    public void Parts_of_a_wish_become_groups()
     {
-        Assert.Equal([2, 0], Planner.ReadCheck("3, 1, 3, 40", 5));
-        Assert.Equal([], Planner.ReadCheck("0", 5));
-        Assert.Null(Planner.ReadCheck("I can't tell from these titles", 5));
+        var plan = Planner.Read("name | Trash and treasure\ngroup | Terrible videos | 90% | common | uncommon\nvideo | worst music video ever | best | any\nfilm | The Room | 2003 | so bad\ngame | 2\ngroup | Acclaimed shorts | 10 | Epic | Legendary\nvideo | oscar winning short film | best | any\nfilm | Heat | 1995 | x\ngame | 1", Wish);
+        Assert.Equal([new("Terrible videos", 0.9) { From = 0, To = 1 }, new("Acclaimed shorts", 0.1) { From = 3, To = 4 }], plan.Groups);
+        Assert.Equal([0, 1], plan.Titles.Select(s => s.Group));
+        Assert.Equal([1, 0], plan.Games);
+        Assert.Equal([0, 1], plan.GameGroups);
+        Assert.Equal(2, plan.Searches.Count);
+    }
+
+    private static readonly JudgeWish Found = new("90% terrible videos and 10% acclaimed shorts", ["Color TV static white noise 10 hours", "Friday - Rebecca Black", "The Phone Call, short film", "Vacuum review", "My cat"]) { Groups = [new("Terrible videos", 0.9) { To = 1 }, new("Acclaimed shorts", 0.1) { From = 3 }] };
+
+    [Fact]
+    public void What_was_found_is_judged()
+    {
+        Assert.Contains("\n2. Acclaimed shorts, 10%, epic to legendary\nWhat was found:\n1. Color TV static", Planner.Ask(Found));
+        Assert.Equal([new(1, 0, "Everybody still sings it"), new(3, 0), new(2, 1, "Won an Oscar in 2015")], Planner.ReadJudged("group | 1 | 2, 4, 2, 99\ngroup | 2 | 3\ngreat | 3 | Won an Oscar in 2015.\ngreat | 2 | Everybody still sings it\ngreat | 1 | not among them", Found));
+        Assert.Empty(Planner.ReadJudged("group | 1 |\ngroup | 2 |", Found)!);
+        Assert.Null(Planner.ReadJudged("I can't tell from these titles", Found));
+        Assert.Equal([new(4, 0)], Planner.ReadJudged("group | 1 | 5", Found with { Groups = [] }));
     }
 }
