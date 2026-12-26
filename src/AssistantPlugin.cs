@@ -54,7 +54,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Check = Checked, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Check = Checked, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
@@ -282,8 +282,9 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     /// <summary>For what somebody wants to play for in their own words. The names of their games go along when games can be won.</summary>
     private async Task<WishPlan?> Planned(PlanWish wish, CancellationToken ct)
     {
+        string? wrong = null;
         var seen = _settings.History ? await _host.Guide.Seen(24, ct) : [];
-        if (await Once(Planner.Brief, Planner.Ask(wish, DateTime.Now, seen), "a plan for a pack", ct) is not { } answer) return null;
+        if (await Once(Planner.Brief, Planner.Ask(wish, DateTime.Now, seen), "a plan for a pack", ct, t => wrong = t.Message) is not { } answer) return new() { Wrong = wrong };
         var plan = Planner.Read(answer, wish);
         _host.Log($"a plan for a pack: {plan.Titles.Count} titles, {plan.Searches.Count} searches, {plan.Games.Count} games");
         return plan;
@@ -294,7 +295,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private static string Why(Exception e) => e is Trouble t ? t.Note : e.GetType().Name;
 
     /// <summary>One question that nobody sees. Null when there is no answer.</summary>
-    private async Task<string?> Once(Brief brief, string ask, string about, CancellationToken ct)
+    private async Task<string?> Once(Brief brief, string ask, string about, CancellationToken ct, Action<Trouble>? fails = null)
     {
         var began = Environment.TickCount64;
         try
@@ -305,7 +306,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             _host.Log($"{about} after {Environment.TickCount64 - began} ms");
             return answer;
         }
-        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"{about}: {Why(e)}, after {Environment.TickCount64 - began} ms"); return null; }
+        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"{about}: {Why(e)}, after {Environment.TickCount64 - began} ms"); if (e is Trouble t) fails?.Invoke(t); return null; }
     }
 
     private string _with = ""; // The model and how much it thinks, for the log.
@@ -388,6 +389,13 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         }
         (_speaker.Voice, _speaker.Speed, _speaker.Level) = (_settings.Speaks, _settings.Speed, _settings.Level);
         _speaker.Say(sentence);
+    }
+    /// <summary>What VibeCast itself has to say, such as why it heard nothing.</summary>
+    private void ReadOut(string sentence)
+    {
+        if (!_settings.Ready || !_settings.Aloud || string.IsNullOrWhiteSpace(sentence)) return;
+        Hush();
+        Speak(sentence);
     }
     internal void Hush() { _speaker?.Hush(); Talking = false; }
     internal void TrySpeech() { Hush(); Speak("This is how I sound. What are you in the mood for?"); }

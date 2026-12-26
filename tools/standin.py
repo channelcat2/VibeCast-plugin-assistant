@@ -17,6 +17,8 @@ def plan(words, results):
     ids = [(json.loads(r) if r.startswith("[") else []) for r in results]
     pick = lambda n, k=6: [{"id": p["id"], "why": WHY[i % len(WHY)]} for i, p in enumerate(ids[n][:k])] if len(ids) > n else []
     if "error" in w: return [("fail",)]
+    if "they want a pack of this" in w:
+        return [("say", "name | Heists of the nineties\nfilm | Heat | 1995 | two men who can't stop\nfilm | Ronin | 1998 | the best car chases\nfilm | Jackie Brown | 1997 | everybody fools everybody\nfilm | The Usual Suspects | 1995 | who is it\nfilm | Out of Sight | 1998 | a thief and a marshal\nfilm | Entrapment | 1999 | lasers\nvideo | bank heist scene | best | short\n")]
     if "looked it up as a title" in w: return [("say", "The first one is it, and it's in your library.")]
     if "in twitch)" in w or "in twitch," in w:
         return [("call", "search_app", {"app": "Twitch", "words": w.splitlines()[-1] if "\n" in w else w, "asked": False})] if not results else [("say", results[0][:200])]

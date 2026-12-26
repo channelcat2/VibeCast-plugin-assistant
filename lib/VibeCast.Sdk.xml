@@ -822,6 +822,9 @@
         <member name="P:VibeCast.VideoFilter.Moves">
             <summary>Whether it changes with time, so that a paused picture goes on being drawn.</summary>
         </member>
+        <member name="P:VibeCast.VideoFilter.VideosOnly">
+            <summary>Only for films and online videos. Plugins with games never see it in <see cref="P:VibeCast.IPluginHost.Filters"/>. Since version 40.</summary>
+        </member>
         <member name="M:VibeCast.VideoFilter.Create(System.IntPtr)">
             <param name="device">An ID3D11Device of feature level 11.0 or higher. The filter adds its own reference if it keeps it.</param>
         </member>
@@ -877,6 +880,9 @@
         </member>
         <member name="M:VibeCast.WebLayer.#ctor(System.Int32,System.Int32,System.Boolean)">
             <summary>A texture between two steps, of half floats or full ones. Since version 38.</summary>
+        </member>
+        <member name="P:VibeCast.WebLayer.Sheets">
+            <summary>Up to four textures that a step writes at once. A shader reads the others as A1, A2, A3 and B1, B2, B3. Since version 40.</summary>
         </member>
         <member name="T:VibeCast.WebStep">
             <summary>One shader over the whole of a layer, or over a part of the screen (x, y, width, height), with black around it. Layers go by their place in the list. Since version 38.</summary>
@@ -949,6 +955,21 @@
         </member>
         <member name="F:VibeCast.FilterFrame.Time">
             <summary>Seconds since the start, for what moves, and how many pictures came before.</summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.MadeWidth">
+            <summary>
+            The size a film was made in, as far as it is shown, when the source has it enlarged or shrunk for the screen already. Without subtitles, which come in the size
+            of the source. 0 when the source is as it was made. Since version 40.
+            </summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.MadeHeight">
+            <summary>
+            The size a film was made in, as far as it is shown, when the source has it enlarged or shrunk for the screen already. Without subtitles, which come in the size
+            of the source. 0 when the source is as it was made. Since version 40.
+            </summary>
+        </member>
+        <member name="F:VibeCast.FilterFrame.TooSlow">
+            <summary>For a website: how often the filter was too slow for this video. One that can take less time then should, a little more each time. Since version 40.</summary>
         </member>
         <member name="T:VibeCast.FilterChoice">
             <summary>What a person chose: a filter, one of its presets, and what they changed about that. Saved as it is.</summary>
@@ -1443,6 +1464,9 @@
         <member name="P:VibeCast.Assistant.Check">
             <summary>Looks through what a search found, and gives the places of those that are what was meant, the best first. Null when it can't. Since version 39.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.Read">
+            <summary>Reads a sentence of VibeCast aloud, such as why something failed, if the person has answers read aloud. Otherwise does nothing. Since version 41.</summary>
+        </member>
         <member name="T:VibeCast.PlanWish">
             <summary>What somebody wants to play for. Since version 39.</summary>
             <param name="Words">As somebody said it, or the name of what they chose.</param>
@@ -1479,6 +1503,9 @@
         </member>
         <member name="P:VibeCast.WishPlan.Games">
             <summary>Places in <see cref="P:VibeCast.PlanWish.Games"/>.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Wrong">
+            <summary>Why there is nothing in it, in a sentence for the person that says what they can do. Null when it isn't known. Since version 41.</summary>
         </member>
         <member name="T:VibeCast.CheckWish">
             <summary>What was found for a wish. Since version 39.</summary>
