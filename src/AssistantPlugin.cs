@@ -54,7 +54,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         host.Later(FetchVoice);
         _plan = new(() => _settings.Plan is { } p && host.Unprotect(p) is { } json ? System.Text.Json.JsonSerializer.Deserialize<PlanPass>(json) : null,
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
-        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
+        host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
@@ -252,15 +252,33 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { }
     }
 
+    /// <summary>For the packs and games of Discover. What they watched goes along only when they allowed that.</summary>
+    private async Task<IReadOnlyList<Suggestion>> Named(SuggestWish wish, CancellationToken ct)
+    {
+        try
+        {
+            var began = Environment.TickCount64;
+            if (UsesPlan && PlanModels.Length == 0 && AssistantSettings.Standin is null) await LoadPlanModels();
+            var seen = _settings.History ? await _host.Guide.Seen(24, ct) : [];
+            var mind = await Task.Run(() => Mind(Suggester.Brief), ct);
+            var all = await Suggester.Of(mind, Suggester.Ask(wish, DateTime.Now, seen), ct);
+            _host.Log($"named {all.Count} titles for a game after {Environment.TickCount64 - began} ms");
+            return all;
+        }
+        catch (Exception e) when (e is Trouble or System.Net.Http.HttpRequestException or TimeoutException or System.IO.IOException) { _host.Log($"named no titles for a game: {e.GetType().Name}"); return []; }
+    }
+
     private string _with = ""; // The model and how much it thinks, for the log.
-    private IMind Mind()
+    private IMind Mind() => Mind(null);
+    /// <param name="own">For a conversation that is about something else.</param>
+    private IMind Mind(Brief? own)
     {
         var service = Service ?? throw new Trouble("Choose who answers in the settings first.", true);
         var along = service.From?.SaysAlong ?? service.Id == "claude";
-        var brief = new Brief(along ? Briefing.Along : Briefing.Text, Toolbox.All(_host.Guide.Genres, along), _settings.Internet);
+        var brief = own ?? new Brief(along ? Briefing.Along : Briefing.Text, Toolbox.All(_host.Guide.Genres, along), _settings.Internet);
         var model = _settings.Model(service, PlanModels) is { Length: > 0 } m ? m : throw new Trouble("Your ChatGPT plan has no model for this right now.", true);
         var effort = Paces.Effort(model, _settings.Pace);
-        _with = service.From is null ? $"{model}, {effort}{(_settings.Fast && service.Id.StartsWith("chatgpt", StringComparison.Ordinal) ? ", fast mode" : "")}" : model;
+        if (own is null) _with = service.From is null ? $"{model}, {effort}{(_settings.Fast && service.Id.StartsWith("chatgpt", StringComparison.Ordinal) ? ", fast mode" : "")}" : model;
         if (service.From is { } from) return from.Ready() ? from.Begin(brief, model) : throw new Trouble($"{service.Name} isn't ready. See the settings of the assistant.", true);
         var (key, other) = ("", AssistantSettings.Standin);
         if (other is not null) key = "stand-in";

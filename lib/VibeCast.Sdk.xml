@@ -1366,6 +1366,45 @@
             Since version 30.
             </summary>
         </member>
+        <member name="P:VibeCast.Assistant.Suggest">
+            <summary>
+            Names films and series for a wish, for the packs and games of Discover. It says nothing and shows nothing by itself. Null for an assistant that
+            can only be talked to. Since version 37.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.CanSuggest">
+            <summary>Whether <see cref="P:VibeCast.Assistant.Suggest"/> would answer now. Must know at once. Since version 37.</summary>
+        </member>
+        <member name="T:VibeCast.SuggestWish">
+            <summary>What titles are wanted for. Since version 37.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many are of use.</param>
+        </member>
+        <member name="M:VibeCast.SuggestWish.#ctor(System.String,System.Int32)">
+            <summary>What titles are wanted for. Since version 37.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many are of use.</param>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Words">
+            <summary>As somebody said it, or the name of what they chose.</summary>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Most">
+            <summary>How many are of use.</summary>
+        </member>
+        <member name="P:VibeCast.SuggestWish.Series">
+            <summary>Only series, only films, or either.</summary>
+        </member>
+        <member name="T:VibeCast.Suggestion">
+            <summary>A title that an assistant names. VibeCast looks it up, and leaves it out when there is no such title. Since version 37.</summary>
+            <param name="Why">A few words for whoever gets it.</param>
+        </member>
+        <member name="M:VibeCast.Suggestion.#ctor(System.String,System.Nullable{System.Int32},System.Boolean,System.String)">
+            <summary>A title that an assistant names. VibeCast looks it up, and leaves it out when there is no such title. Since version 37.</summary>
+            <param name="Why">A few words for whoever gets it.</param>
+        </member>
+        <member name="P:VibeCast.Suggestion.Why">
+            <summary>A few words for whoever gets it.</summary>
+        </member>
         <member name="T:VibeCast.InHand">
             <summary>What was used last: a keyboard, a remote, a controller or the mouse. Everything that names a button asks here. Since version 6.</summary>
         </member>
