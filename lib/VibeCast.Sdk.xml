@@ -825,6 +825,12 @@
         <member name="M:VibeCast.VideoFilter.Create(System.IntPtr)">
             <param name="device">An ID3D11Device of feature level 11.0 or higher. The filter adds its own reference if it keeps it.</param>
         </member>
+        <member name="M:VibeCast.VideoFilter.ForWeb(VibeCast.FilterFrame@,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Double})">
+            <summary>
+            The same filter for a video on a website, which the page draws itself with WebGL. The frame has all sizes and colours, but no Direct3D objects.
+            Asked for again with each new size and each change of the values. Null when the filter only works on films and games. Since version 38.
+            </summary>
+        </member>
         <member name="M:VibeCast.VideoFilter.Values(VibeCast.FilterChoice)">
             <summary>The value of every setting: the filter's own, then the preset's, then what the person changed or saved.</summary>
         </member>
@@ -836,6 +842,47 @@
             Draws the picture in Source, changed, onto Target. Everything outside Picture on the target becomes black. May leave the state of the context as it likes:
             whoever calls puts it back.
             </summary>
+        </member>
+        <member name="T:VibeCast.WebFilter">
+            <summary>
+            A filter as steps that a website's page carries out for each picture of its video. Since version 38. Each shader is a WebGL 2 fragment shader, with the
+            coordinates v_Uv from 0 to 1, a uniform block Frame that gets the constants, and Flip: the height of the screen in the last step, else 0, as the page
+            counts its lines from below. It reads the video as Src and layers as A and B, each with _at for smooth reading and _of for single texels.
+            </summary>
+            <param name="Turns">The steps of one picture. With two lists, pictures take turns between them.</param>
+            <param name="TimeAt">Where in the constants the page writes the seconds, a float.</param>
+            <param name="NumberAt">Where it writes the number of the picture, an unsigned integer.</param>
+        </member>
+        <member name="M:VibeCast.WebFilter.#ctor(System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.Collections.Generic.IReadOnlyList{VibeCast.WebLayer},System.Collections.Generic.IReadOnlyList{System.Collections.Generic.IReadOnlyList{VibeCast.WebStep}},System.Int32,System.Int32)">
+            <summary>
+            A filter as steps that a website's page carries out for each picture of its video. Since version 38. Each shader is a WebGL 2 fragment shader, with the
+            coordinates v_Uv from 0 to 1, a uniform block Frame that gets the constants, and Flip: the height of the screen in the last step, else 0, as the page
+            counts its lines from below. It reads the video as Src and layers as A and B, each with _at for smooth reading and _of for single texels.
+            </summary>
+            <param name="Turns">The steps of one picture. With two lists, pictures take turns between them.</param>
+            <param name="TimeAt">Where in the constants the page writes the seconds, a float.</param>
+            <param name="NumberAt">Where it writes the number of the picture, an unsigned integer.</param>
+        </member>
+        <member name="P:VibeCast.WebFilter.Turns">
+            <summary>The steps of one picture. With two lists, pictures take turns between them.</summary>
+        </member>
+        <member name="P:VibeCast.WebFilter.TimeAt">
+            <summary>Where in the constants the page writes the seconds, a float.</summary>
+        </member>
+        <member name="P:VibeCast.WebFilter.NumberAt">
+            <summary>Where it writes the number of the picture, an unsigned integer.</summary>
+        </member>
+        <member name="T:VibeCast.WebLayer">
+            <summary>A texture between two steps, of half floats or full ones. Since version 38.</summary>
+        </member>
+        <member name="M:VibeCast.WebLayer.#ctor(System.Int32,System.Int32,System.Boolean)">
+            <summary>A texture between two steps, of half floats or full ones. Since version 38.</summary>
+        </member>
+        <member name="T:VibeCast.WebStep">
+            <summary>One shader over the whole of a layer, or over a part of the screen (x, y, width, height), with black around it. Layers go by their place in the list. Since version 38.</summary>
+        </member>
+        <member name="M:VibeCast.WebStep.#ctor(System.String,System.Int32,System.Int32,System.Int32,System.Int32,System.Single[],System.Byte[])">
+            <summary>One shader over the whole of a layer, or over a part of the screen (x, y, width, height), with black around it. Layers go by their place in the list. Since version 38.</summary>
         </member>
         <member name="F:VibeCast.FrameColour.Sdr">
             <summary>Ordinary colours, as an 8-bit screen takes them.</summary>
@@ -978,6 +1025,18 @@
         </member>
         <member name="M:VibeCast.FilterSteps.Undo">
             <summary>Back to what was chosen at the start.</summary>
+        </member>
+        <member name="T:VibeCast.Glasslike">
+            <summary>
+            A window one can see through that Windows itself puts together with what is under it. A layered one, WPF's usual way, is copied from the graphics card to
+            the memory and back for each picture, which at 4K takes longer than the picture lasts.
+            </summary>
+        </member>
+        <member name="M:VibeCast.Glasslike.Make(System.Windows.Interop.HwndSource)">
+            <summary>For a window that isn't layered. Its background has to be clear.</summary>
+        </member>
+        <member name="M:VibeCast.Glasslike.Hide(System.IntPtr,System.Boolean)">
+            <summary>It is there for WPF, which draws in it, and Windows leaves it out.</summary>
         </member>
         <member name="T:VibeCast.PickKind">
             <summary>What a <see cref="T:VibeCast.Pick"/> is. Since version 29.</summary>
@@ -1375,6 +1434,63 @@
         <member name="P:VibeCast.Assistant.CanSuggest">
             <summary>Whether <see cref="P:VibeCast.Assistant.Suggest"/> would answer now. Must know at once. Since version 37.</summary>
         </member>
+        <member name="P:VibeCast.Assistant.Plan">
+            <summary>
+            Understands what somebody wants to play for: names titles, writes searches for videos and picks games, whichever the words mean. It says nothing and
+            shows nothing by itself. Null when it can't. Since version 39.
+            </summary>
+        </member>
+        <member name="P:VibeCast.Assistant.Check">
+            <summary>Looks through what a search found, and gives the places of those that are what was meant, the best first. Null when it can't. Since version 39.</summary>
+        </member>
+        <member name="T:VibeCast.PlanWish">
+            <summary>What somebody wants to play for. Since version 39.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many prizes are of use.</param>
+        </member>
+        <member name="M:VibeCast.PlanWish.#ctor(System.String,System.Int32)">
+            <summary>What somebody wants to play for. Since version 39.</summary>
+            <param name="Words">As somebody said it, or the name of what they chose.</param>
+            <param name="Most">How many prizes are of use.</param>
+        </member>
+        <member name="P:VibeCast.PlanWish.Words">
+            <summary>As somebody said it, or the name of what they chose.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Most">
+            <summary>How many prizes are of use.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Titles">
+            <summary>Films and series can be won.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Series">
+            <summary>Only series, only films, or either.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Videos">
+            <summary>Videos of YouTube can be won.</summary>
+        </member>
+        <member name="P:VibeCast.PlanWish.Games">
+            <summary>The games that can be won, each with its console.</summary>
+        </member>
+        <member name="T:VibeCast.WishPlan">
+            <summary>What an <see cref="T:VibeCast.Assistant"/> makes of a wish. What the words don't mean stays empty. Since version 39.</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Name">
+            <summary>A short name for it, such as "YouTube Poop classics".</summary>
+        </member>
+        <member name="P:VibeCast.WishPlan.Games">
+            <summary>Places in <see cref="P:VibeCast.PlanWish.Games"/>.</summary>
+        </member>
+        <member name="T:VibeCast.CheckWish">
+            <summary>What was found for a wish. Since version 39.</summary>
+            <param name="Found">Each with its title and channel.</param>
+        </member>
+        <member name="M:VibeCast.CheckWish.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>What was found for a wish. Since version 39.</summary>
+            <param name="Found">Each with its title and channel.</param>
+        </member>
+        <member name="P:VibeCast.CheckWish.Found">
+            <summary>Each with its title and channel.</summary>
+        </member>
         <member name="T:VibeCast.SuggestWish">
             <summary>What titles are wanted for. Since version 37.</summary>
             <param name="Words">As somebody said it, or the name of what they chose.</param>
@@ -1571,6 +1687,10 @@
             It is hidden while a film plays, so Windows has only the video to compose.
             </summary>
         </member>
+        <member name="M:VibeCast.OverlayWindow.#ctor(System.Windows.Window,System.Windows.FrameworkElement,System.Boolean)">
+            <param name="glass">Windows puts it together with what is under it, which is much faster while something moves in it. Clicks don't fall through where nothing
+            is, and it needs a graphics card.</param>
+        </member>
         <member name="M:VibeCast.OverlayWindow.ShowAt(System.Windows.Point,System.Double,System.Double,System.Double)">
             <summary>Place and size in screen units. The scale matches the main window's.</summary>
         </member>
@@ -1579,6 +1699,12 @@
         </member>
         <member name="M:VibeCast.OverlayWindow.Vanish(System.Int32)">
             <summary>Fades out, and is hidden once nothing of it is left. Shown again meanwhile, it stays.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.Release">
+            <summary>Gives its content back, for another window.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.Park">
+            <summary>Off the screen without waiting for anything, so that no click lands on it. It is still shown as far as WPF knows, and comes back at once.</summary>
         </member>
         <member name="P:VibeCast.OverlayWindow.AppearAfter">
             <summary>How long it waits, in milliseconds, before it fades in the next time it is shown.</summary>

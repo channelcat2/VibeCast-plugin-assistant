@@ -54,7 +54,11 @@ internal static class Suggester
     }
 
     /// <exception cref="Trouble">It can't answer now.</exception>
-    public static async Task<IReadOnlyList<Suggestion>> Of(IMind mind, string ask, CancellationToken ct)
+    public static async Task<IReadOnlyList<Suggestion>> Of(IMind mind, string ask, CancellationToken ct) => Read(await Answer(mind, ask, ct));
+
+    /// <summary>One question, and the whole answer.</summary>
+    /// <exception cref="Trouble">It can't answer now.</exception>
+    public static async Task<string> Answer(IMind mind, string ask, CancellationToken ct)
     {
         try
         {
@@ -65,7 +69,7 @@ internal static class Suggester
                 await foreach (var bit in mind.Answer(ct)) if (bit is Said s) text.Append(s.Text);
                 if (!mind.Unfinished) break;
             }
-            return Read(text.ToString());
+            return text.ToString();
         }
         finally { (mind as IDisposable)?.Dispose(); }
     }
