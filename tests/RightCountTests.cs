@@ -85,10 +85,13 @@ public class RightCountTests
     }
 
     private readonly List<string> _told = [];
+    private Popping? _by;
     private async Task<FakeGuide> Play(FakeGuide guide, PopupWish wish, string? read, Func<FakeGuide, bool> so, Action<FakeGuide>? each = null)
     {
         using var stop = new CancellationTokenSource();
-        var by = new Popping(guide, (b, _, _, _) => Task.FromResult(b == Popping.Reader ? read : "none"), false, () => false, _ => { }, _told.Add) { Looks = TimeSpan.FromMilliseconds(10), Coming = TimeSpan.FromMilliseconds(100), Patience = TimeSpan.FromMinutes(5), Reads = TimeSpan.FromMilliseconds(50) };
+        var by = new Popping(guide, (b, _, _, _) => Task.FromResult(b == Popping.Reader ? read : "none"), false, () => false, _ => { }, _told.Add) { Looks = TimeSpan.FromMilliseconds(10), Coming = TimeSpan.FromMilliseconds(100), Patience = TimeSpan.FromMinutes(5) };
+        by.Reads = TimeSpan.FromHours(1); // Until a test says that they were read.
+        _by = by;
         var run = by.Run(wish, stop.Token);
         for (var i = 0; i < 6000 && !so(guide); i++) { each?.Invoke(guide); await Task.Delay(10); }
         Assert.True(so(guide), "It never came.");
@@ -112,8 +115,8 @@ public class RightCountTests
                 case 0: on.At = TimeSpan.FromMinutes(20); step++; break; // Skipped before they came up.
                 case 1 when rules.At > TimeSpan.FromMinutes(20): on.At = rules.At + TimeSpan.FromSeconds(1); step++; break; // Now they are up,
                 case 2 when ++wait == 5: on.At = TimeSpan.FromMinutes(40); step++; break; // and somebody skips at once.
-                case 3 when rules.At > TimeSpan.FromMinutes(40): on.At = rules.At + TimeSpan.FromSeconds(1); (step, wait) = (4, 0); break;
-                case 4 when ++wait == 100: on.At = TimeSpan.FromMinutes(60); (step, wait) = (6, 0); break; // Read. They don't come again.
+                case 3 when rules.At > TimeSpan.FromMinutes(40): on.At = rules.At + TimeSpan.FromSeconds(1); _by!.Reads = TimeSpan.Zero; step++; break;
+                case 4 when _by!.RulesSeen: on.At = TimeSpan.FromMinutes(60); (step, wait) = (6, 0); break; // Read. They don't come again.
                 case 6 when ++wait == 50: step = 5; break;
             }
         });

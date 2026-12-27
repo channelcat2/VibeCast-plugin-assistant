@@ -277,7 +277,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         else if (gone > Reads) _rulesSeen = true;
     }
     /// <summary>So long it takes to read the rules.</summary>
-    internal TimeSpan Reads { get; init; } = TimeSpan.FromSeconds(8);
+    internal TimeSpan Reads { get; set; } = TimeSpan.FromSeconds(8);
+    internal bool RulesSeen => _rulesSeen;
 
     private void Rules(IPopups popups, TimeSpan at)
     {
