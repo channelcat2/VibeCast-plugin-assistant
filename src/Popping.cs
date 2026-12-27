@@ -317,6 +317,12 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     }
     private static bool Breaks(Exception e) => e is System.Net.Http.HttpRequestException or OperationCanceledException or TimeoutException or System.IO.IOException;
 
+    private volatile bool _waits, _here;
+    /// <summary>They were meant for the next thing that is started, and that isn't there yet.</summary>
+    public bool Waits => _waits || Wish.Next && On is null && !_here;
+    /// <summary>What is on is the one they are for, also when it was on before.</summary>
+    public void Here() => _here = true;
+
     /// <summary>Goes on until they are ended, and from one episode to the next.</summary>
     /// <param name="not">The title that is on already when they are for the next one.</param>
     public async Task Run(PopupWish wish, CancellationToken ct)
@@ -325,6 +331,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         var on = await Watching(ct);
         if (wish.Next || on is null)
         {
+            _waits = true;
+            log(wish.Next ? $"popups wait for the next thing that is started{(on is null ? "" : ", while something plays")}" : "popups wait, for nothing plays");
             var (before, until) = (on?.Title, DateTime.UtcNow + TimeSpan.FromMinutes(20));
             do
             {
@@ -332,7 +340,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 await Task.Delay(Looks, ct);
                 on = await Watching(ct);
             }
-            while (on is null || on.Title == before);
+            while (on is null || on.Title == before && !_here);
+            _waits = false;
         }
         while (on is not null)
         {

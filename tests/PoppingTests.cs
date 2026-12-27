@@ -283,6 +283,41 @@ public class PoppingTests
     }
 
     [Fact]
+    public async Task They_are_for_the_film_that_is_on_when_that_is_opened()
+    {
+        // The model takes it for something that has to be started. The film goes on, and nothing asks which one is meant.
+        _guide.Shows = "Film 1";
+        Popping? by = null;
+        var (acts, shown) = (new List<string>(), new List<Shelf>());
+        using var stop = new CancellationTokenSource();
+        Task? run = null;
+        var box = new Toolbox(_guide, () => new(false, true))
+        {
+            Asked = () => "make a drinking game for film 1", Popups = () => by, Act = (p, how, _) => { acts.Add($"{how} {p.Id}"); return Task.FromResult<string?>(null); },
+            Pop = w => { by = new(_guide, (_, _, _, _) => Task.FromResult<string?>(null), false, () => false, _ => { }, _ => { }) { Looks = TimeSpan.FromMilliseconds(10) }; run = by.Run(w!, stop.Token); return Task.FromResult<string?>(null); },
+        };
+        box.Shows += shown.Add;
+        Task<Result> Do(string tool, string input) => box.Run(new("1", tool, (JsonObject)JsonNode.Parse(input)!), default);
+        await Do("find", """{"words":"film"}""");
+        Assert.True((await Do("open", """{"id":"film:1","how":"play","asked":false}""")).Wrong); // Without popups it is told to begin them.
+        await Do("popups", """{"about":"game","title":"Sips","wish":"fun","next":true,"rules":[{"when":"Magic","do":"Sip","emoji":"🍺","words":["magic"]}]}""");
+        Assert.True(by!.Waits);
+        Assert.False((await Do("open", """{"id":"film:1","how":"play","asked":false}""")).Wrong);
+        for (var i = 0; i < 6000 && _guide.Popped.Count == 0; i++) await Task.Delay(10);
+        Assert.Single(_guide.Popped);
+        Assert.False(by.Waits);
+        Assert.Empty(acts);
+        Assert.Empty(shown);
+        stop.Cancel();
+        try { await run!; } catch (OperationCanceledException) { }
+        // Another film is opened as always.
+        by = null;
+        await Do("popups", """{"about":"game","title":"Sips","wish":"fun","next":true,"rules":[{"when":"Magic","do":"Sip","emoji":"🍺","words":["magic"]}]}""");
+        await Do("open", """{"id":"film:2","how":"play","asked":true}""");
+        Assert.Equal(["play film:2"], acts);
+    }
+
+    [Fact]
     public async Task The_tool_begins_and_ends_them_only_when_allowed()
     {
         var (sight, got, refused) = (new Sight(), new List<PopupWish?>(), new List<string>());

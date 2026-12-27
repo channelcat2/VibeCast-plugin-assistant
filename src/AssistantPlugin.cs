@@ -175,11 +175,14 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         if (looks is not null && await looks is { Count: > 0 } known && _talk == talk && _page == page0 && _asked == words)
             note += $"\n(They said only this. VibeCast has looked it up as a title, and they see these cards already: {_tools!.Known(known)} If one of them is what they mean, or these are what they want to choose from, say so in one short sentence and call nothing. Call open only when their words ask for it to start. If they mean something else, answer that as usual.)";
         if (_talk != talk || _page != page0 || _asked != words) return;
-        var around = Briefing.Around(DateTime.Now, on, _settings.Screen && talk.Looked, _did, recalls, _settings.Screen && _pops is { } pops ? pops.By.Wish.Told + (pops.By.Latest is { } latest ? $" The last one they saw is {latest}" : "") : null);
+        var around = Briefing.Around(DateTime.Now, on, _settings.Screen && (talk.Looked || About(words, on)), _did, recalls, _settings.Screen && _pops is { } pops ? pops.By.Wish.Told + (pops.By.Latest is { } latest ? $" The last one they saw is {latest}" : "") : null);
         _did.Clear();
         _answer.Clear();
         await talk.Ask(words, around + note, sound);
     }
+
+    /// <summary>They ask about what is on: by its name, or for something that goes along with it.</summary>
+    internal static bool About(string words, ScreenNow? on) => on is { Playing: true, Title: { } title } && (Wording.IsPopups(words) || Wording.Names(words, title) || Wording.Names(words, title.Split(": ")[0]));
 
     // ---- Popups while they watch ----
 
@@ -642,10 +645,24 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal void Choose(Pick p, bool starts = false, Place? place = null) => _ = Does(p, !starts && place is null && p.Kind is PickKind.Film or PickKind.Series ? "page" : "play", place);
 
     /// <summary>They chose it themselves, which the assistant hears of with the next question.</summary>
-    internal Task<string?> Does(Pick p, string how, Place? place = null)
+    internal async Task<string?> Does(Pick p, string how, Place? place = null)
     {
+        // They were asked which one, or shown it, while they waited for something to go along with it. So that goes on, and the film isn't left or begun anew.
+        if (how != "queue" && place is null && (_pops is { By.Waits: true } || _pops is null && Wording.IsPopups(_asked)) && await IsOn(p))
+        {
+            if (_pops is { } waiting) { waiting.By.Here(); _host.Log("popups: the one that was chosen is on already"); _host.ShowOver(null); return null; }
+            _host.Log("popups: the one that was chosen is on already, and they are asked for again");
+            Ask(_asked, $"\n(They have just chosen “{p.Title}”, which is on now. That is the one they mean. Call popups for it now, without next. Show and open nothing.)");
+            return null;
+        }
         _did.Add($"{how switch { "play" => "started", "queue" => "added to the queue", _ => "opened the page of" }} “{p.Title}”");
-        return Do(p, how, place);
+        return await Do(p, how, place);
+    }
+
+    private async Task<bool> IsOn(Pick p)
+    {
+        try { return await Toolbox.IsOn(_host.Guide, p, null, CancellationToken.None); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or TimeoutException or System.IO.IOException) { return false; }
     }
 
     internal async Task<string?> Do(Pick p, string how, Place? place = null)

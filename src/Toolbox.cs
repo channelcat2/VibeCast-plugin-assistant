@@ -418,7 +418,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     var plays = (await guide.Now()).Playing;
                     if (await Pop(popups) is { } bad) return No(bad);
                     if (o.Text("say")?.Trim() is { Length: > 0 } intro) Says?.Invoke(intro);
-                    if (popups.Next) return Say("They begin with what is started next. Call open now.");
+                    if (popups.Next) return Say("They begin with what is started next. Call open now, also when that is on already: then it goes on, and they begin right there.");
                     if (!plays) return Say("Nothing plays yet. They begin with the next film, episode or video that is started. Tell them so in one sentence" + (o.Text("say") is null ? "." : ", if you haven't."));
                     Changed?.Invoke();
                     return Say("They begin as soon as it plays on. All of the subtitles are read first when they can be had, also while they are off, which can take a minute. Then the rules of a game are shown by themselves. Until then nobody knows whether there is a game in it, so say that you are making it, and not that it is ready. They are told when it can't be made, and why.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
@@ -494,6 +494,16 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     var (pick, how, part) = (await Theirs(guide, which1[0], ct), o.Text("how") ?? "page", Begins(o));
                     _found[pick.Id] = pick;
                     var ask = Asked?.Invoke() ?? "";
+                    // What is on is never begun anew because they want something to go along with it.
+                    if (how != "queue" && part is null && (Popups?.Invoke() is { Waits: true } || Wording.IsPopups(ask)) && await IsOn(guide, pick, o, ct))
+                    {
+                        if (Popups?.Invoke() is not { } waiting) return No($"“{pick.Title}” is on already, and nothing was opened. Call popups now, without next.");
+                        waiting.Here();
+                        Log?.Invoke("popups: what they are for is on already, so it goes on");
+                        if (o.Text("say")?.Trim() is { Length: > 0 } goes) Says?.Invoke(goes);
+                        Changed?.Invoke();
+                        return Say("It is on already, so it goes on, and they begin right there.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
+                    }
                     // Whatever the one who answers chose: a page is not the scene they asked for.
                     if (how != "queue" && IsStory(pick) && (part is not null || Wording.IsScene(ask) || _unopened.Contains((pick.Id, ask))))
                     {
@@ -547,6 +557,17 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             Shows?.Invoke(new("Not in your library", [(pick, "")]) { Starts = true, Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } });
             return Say("They were told that it isn't in their library, and see a card that opens its page.") with { Ends = true };
         }
+    }
+
+    /// <summary>That is what plays now, or an episode of it does.</summary>
+    /// <param name="o">May name an episode.</param>
+    internal static async Task<bool> IsOn(IGuide guide, Pick p, JsonObject? o, CancellationToken ct)
+    {
+        if (await guide.Now() is not { Playing: true, Title: { Length: > 0 } title }) return false;
+        var story = await guide.Story(ct);
+        if (p.Kind == PickKind.Series) return Wording.Bare(story.Series ?? title) == Wording.Bare(p.Title) && Fits(o?.Number("season"), story.Season) && Fits(o?.Number("episode"), story.Episode);
+        return Wording.Bare(title) == Wording.Bare(p.Title) && (p.Year is not { } a || story.Year is not { } b || Math.Abs(a - b) < 2);
+        static bool Fits(double? wanted, int? now) => wanted is null || now is null || (int)wanted == now;
     }
 
     private static bool IsStory(Pick p) => p.Kind is PickKind.Film or PickKind.Series or PickKind.Episode;

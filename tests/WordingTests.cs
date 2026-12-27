@@ -53,4 +53,16 @@ public class WordingTests
 
     [Theory, InlineData("Yes", true), InlineData("yes, please.", true), InlineData("Do it!", true), InlineData("start them all", true), InlineData("upgrade them", true), InlineData("yes but not the last one", false), InlineData("yesterday", false), InlineData("no", false), InlineData("don't start them", false)]
     public void OnlyAPlainYesIsOne(string heard, bool yes) => Assert.Equal(yes, Wording.IsYes(heard));
+
+    [Theory]
+    [InlineData("make a drinking game for Shrek"), InlineData("show me facts while we watch"), InlineData("count how often he says ogre"), InlineData("keep a tally of the explosions"), InlineData("turn Shrek into a game"), InlineData("I want popups"), InlineData("a drinking game for Shrek"), InlineData("drinking game for lord of war")]
+    public void SomethingToGoAlongIsKnown(string heard) => Assert.True(Wording.IsPopups(heard) && Wording.IsWish(heard));
+
+    [Theory]
+    [InlineData("play Shrek"), InlineData("a game with snow"), InlineData("who made this"), InlineData("what games do I have"), InlineData("the count of monte cristo")]
+    public void AndNothingElseIs(string heard) => Assert.False(Wording.IsPopups(heard));
+
+    [Theory]
+    [InlineData("a drinking game for shrek please", "Shrek", true), InlineData("is lord of war any good", "Lord of War", true), InlineData("whats up doc trivia", "What's Up, Doc?", true), InlineData("shrekking", "Shrek", false), InlineData("anything", "", false)]
+    public void ATitleInTheWordsIsKnown(string heard, string title, bool named) => Assert.Equal(named, Wording.Names(heard, title));
 }

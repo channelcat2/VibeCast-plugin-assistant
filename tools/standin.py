@@ -46,6 +46,15 @@ def plan(words, results):
     if "only facts" in w or "make them rarer" in w:
         return [("call", "popups", {"change": True, **({"amount": "few"} if "rarer" in w else {"about": "facts", "wish": "Only facts about the music", "amount": "many"}), "say": "Changed."})] if not results else [("say", results[-1][:200])]
     if "tally" in w: return [("call", "popups", {"about": "tally", "title": "Tally", "wish": "Count the bells", "counts": [{"name": "Bells", "emoji": "🔔", "words": ["bell", "subtitle"], "goal": 5}], "say": "I'm counting."})] if not results else [("say", results[-1][:200])]
+    if "drinking game for" in w or "drinking game, asks" in w:
+        # As a model does that takes the film for one that has to be started, or that asks which one is meant.
+        film = re.search("watching “(.*?)”", w); film = film.group(1) if film else "nothing"
+        if "have just chosen" not in w:
+            if "asks" in w: return [("say", "Is this the one you mean?"), ("call", "show", {"title": "This one?", "picks": [{"find": film, "kind": "film", "why": "It is on"}]})] if not results else [("say", results[-1][:200])]
+            if len(results) == 1: return [("call", "open", {"find": film, "kind": "film", "how": "play", "asked": False})]
+            if results: return [("say", results[-1][:200])]
+        elif results: return [("say", results[-1][:200])]
+        return [("call", "popups", {"about": "game", "title": "Drinking game", "next": "have just chosen" not in w, "counts": [{"name": "Sips", "emoji": "🍺"}], "wish": "A drinking game", "rules": [{"when": "Somebody says a number", "do": "Take a sip", "emoji": "🍺", "words": ["one", "two", "subtitle"], "count": "Sips"}]})]
     if "drinking game" in w:
         rules = [{"when": "Somebody says a number", "do": "Take a sip", "emoji": "🍺", "words": ["1", "2", "3", "10", "one", "two", "subtitle"], "count": "Sips", "effect": "confetti", "sound": "gulp"}, {"when": "Somebody walks out", "do": "Take two sips", "emoji": "🚪"}, {"when": "The music swells", "do": "Clink glasses", "emoji": "🥂"}]
         return [("call", "popups", {"about": "game", "title": "Drinking game", "counts": [{"name": "Sips", "emoji": "🍺", "goal": 5}], "wish": "A drinking game", "amount": "many", "rules": rules, "say": "Glasses ready? The rules come up first."})] if not results else [("say", results[-1][:200])]

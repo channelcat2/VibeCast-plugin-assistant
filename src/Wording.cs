@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -35,7 +36,7 @@ internal static partial class Wording
         var plain = words.Replace('’', '\'').TrimEnd('.', '!');
         var count = plain.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         if (count < 2) return false;
-        if (!plain.EndsWith('?') && !Begins().IsMatch(plain) && !Within().IsMatch(plain) && count < 9) return false;
+        if (!plain.EndsWith('?') && !Begins().IsMatch(plain) && !Within().IsMatch(plain) && !IsPopups(plain) && count < 9) return false;
         return isTitle?.Invoke(Bare(plain)) != true;
     }
 
@@ -64,6 +65,18 @@ internal static partial class Wording
     private static partial Regex Wants();
     /// <summary>They want to see a scene, so a page or the beginning is not what they asked for.</summary>
     public static bool IsScene(string heard) => heard.Replace('’', '\'') is var plain && OfScene().IsMatch(plain) && Wants().IsMatch(plain);
+
+    [GeneratedRegex(@"\b(?:drinking game|pop-?\s?ups?|bingo|tally|(?:facts?|trivia|jokes?)\b.*\b(?:while|during|as) (?:we|i|it|this)\b.*|(?:while|as) (?:we|i) watch|(?:keep )?count (?:how|every|each|the|all)|(?:make|turn) (?:this|it|that|\w[\w' ]{0,40}) (?:into )?a game)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OfPopups();
+    /// <summary>They want something to appear while they watch, such as a drinking game.</summary>
+    public static bool IsPopups(string heard) => OfPopups().IsMatch(heard.Replace('’', '\''));
+
+    /// <summary>The words have this title in them, as words of its own.</summary>
+    public static bool Names(string heard, string title)
+    {
+        static string Spaced(string s) => $" {string.Join(' ', new string([.. s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark && c is not ('\'' or '’')).Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))} ";
+        return Spaced(title) is { Length: > 2 } name && Spaced(heard).Contains(name, StringComparison.Ordinal);
+    }
 
     public static string Bare(string title)
     {
