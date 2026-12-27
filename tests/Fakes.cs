@@ -28,7 +28,7 @@ internal sealed class FakeGuide : IGuide
     {
         Asked.Add($"find {words} {kind} {most}");
         if (Fails is not null) throw Fails;
-        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null }, Film(2)]);
+        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null && !Elsewhere }, Film(2)]);
     }
     public Task<IReadOnlyList<Pick>> Videos(VideoWish wish, CancellationToken ct = default)
     {
@@ -70,6 +70,9 @@ internal sealed class FakeGuide : IGuide
     public bool HasQueue => false;
     public Task<string?> Open(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Play(Pick pick) => Task.FromResult<string?>(null);
+    /// <summary>Films come from a list of all there are, and are in the library too.</summary>
+    public bool Elsewhere { get; set; }
+    public Task<Pick> Mine(Pick pick, CancellationToken ct = default) { Asked.Add($"mine {pick.Id}"); return Task.FromResult(Elsewhere ? pick with { Id = "plex:1", Mine = true, Plays = true } : pick); }
     public AheadScript? Reads { get; set; }
     public Task<AheadScript?> Ahead(Pick pick, CancellationToken ct = default) { Asked.Add($"ahead {pick.Id}"); return Task.FromResult(Reads); }
     public Task<string?> Play(Pick pick, TimeSpan? at, Task? ready = null) { Asked.Add($"play {pick.Id} {at}"); return Task.FromResult<string?>(null); }

@@ -39,6 +39,11 @@ def plan(words, results):
         return [("call", "prepare_downloads", {"person": "Somebody", "to": "4k"})] if not results else [("say", results[0][:300])]
     if "downloads" in w:
         return [("call", "downloads", {})] if not results else [("say", results[0][:300])]
+    if "i saw lately" in w:
+        # A film from a list, which is not the one in the library: "the scene of 1408 with water that i saw lately".
+        t, s = w.split("scene of ")[1].split(" that i saw")[0].split(" with ")
+        if not results: return [("call", "recently_watched", {"words": t})]
+        return [("call", "open", {"id": ids[0][0]["id"], "how": "play", "asked": True, "scene": [s], "at": "0:00:30"})] if len(results) == 1 and ids[0] else [("say", results[-1][:200])]
     if "part of" in w:
         # "show me the part of salt with 41": the title, then what is said there.
         t, s = w.split("part of")[1].split(" with ")

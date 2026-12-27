@@ -553,6 +553,12 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             if (no is not null) _host.Tell("Assistant", no, MenuIcons.About);
             return no;
         }
+        if (how == "play" && !p.Plays)
+        {
+            var (page, opening) = (_page, _opening = new());
+            p = await Toolbox.Theirs(_host.Guide, p, CancellationToken.None);
+            if (_opening != opening || _page != page) return null;
+        }
         if (how == "play" && p.Plays && place is { Sure: false })
         {
             // From a card. It is looked for while they still see that card, and nothing opens before it is found.

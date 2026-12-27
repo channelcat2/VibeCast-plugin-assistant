@@ -1339,6 +1339,12 @@
             streaming app. The person may not want to know what is in it. Since version 34.
             </summary>
         </member>
+        <member name="M:VibeCast.IGuide.Mine(VibeCast.Pick,System.Threading.CancellationToken)">
+            <summary>
+            The same film or series in their own library, when it came from somewhere else, such as a list of all films there are. Itself when it isn't in there,
+            or when that can't be found out now. Since version 45.
+            </summary>
+        </member>
         <member name="M:VibeCast.IGuide.Seek(System.TimeSpan,System.Boolean)">
             <summary>Goes to this place, as with the timeline. Says what is wrong, or null. Since version 31.</summary>
             <param name="plays">It goes on from there. Otherwise it stays paused if it was.</param>
@@ -1665,6 +1671,24 @@
         <member name="M:VibeCast.Look.Rgb(System.UInt32)">
             <summary>A colour from a number such as 0xE5A00D.</summary>
         </member>
+        <member name="T:VibeCast.LookPaint">
+            <summary>
+            What a look has at the edges of its panels, from a garland to a row of grass. It stands still, stays out from under the words as far as there is room, and
+            is fainter over a film or a game. A panel is painted rarely, so none of this is kept.
+            </summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Behind(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Double)">
+            <summary>What lies under the panel and looks out around it.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Lit(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Double)">
+            <summary>What a highlight has on top of its colour.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Slim(System.Windows.Rect)">
+            <summary>Most panels have words close to the edge.</summary>
+        </member>
+        <member name="M:VibeCast.LookPaint.Glint(System.Windows.Media.DrawingContext,System.Windows.Rect,System.Windows.Media.Color,System.Double,System.Nullable{System.Windows.Media.Color})">
+            <summary>A thin line of light along the top edge, brightest in its middle.</summary>
+        </member>
         <member name="F:VibeCast.Then.Close">
             <summary>Close the menu, then act.</summary>
         </member>
@@ -1796,6 +1820,60 @@
         </member>
         <member name="M:VibeCast.MenuList.Row.Nudge(System.Int32)">
             <summary>The value gives way a little to the side it was pushed.</summary>
+        </member>
+        <member name="T:VibeCast.LookEdge">
+            <summary>How the corners of everything in the menus are.</summary>
+        </member>
+        <member name="T:VibeCast.LookTouch">
+            <summary>What is drawn at the edges of a panel. It stands still, and never lies behind words in a way that one would notice.</summary>
+        </member>
+        <member name="T:VibeCast.MenuLook">
+            <summary>
+            How the menus look, which goes with the theme of the home page. Everything else about them, such as sizes, places and words, is the same in each. The
+            values here are those of the classic look, and VibeCast's MenuLooks.cs has the others.
+            </summary>
+        </member>
+        <member name="M:VibeCast.MenuLook.#ctor(System.String)">
+            <summary>
+            How the menus look, which goes with the theme of the home page. Everything else about them, such as sizes, places and words, is the same in each. The
+            values here are those of the classic look, and VibeCast's MenuLooks.cs has the others.
+            </summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.High">
+            <summary>What a panel is made of, at its top and its bottom.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.GroundHigh">
+            <summary>The same for the menus at the side and for dialogs, which nothing shines through.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Panel">
+            <summary>Boxes on a page and what lies on them.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Rim">
+            <summary>The line around a panel, from one end to the other.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Frame">
+            <summary>The line around a dialog. The classic one is of one colour, and the others have the one above.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.RaisedHigh">
+            <summary>What a small card of its own is made of, where it is not the same as a panel.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.LitHigh">
+            <summary>The highlight, at its top and its bottom.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Gleam">
+            <summary>The one of the quick menu begins a little brighter.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Halo">
+            <summary>The light around that.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Second">
+            <summary>The second light on a menu at the side.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Wash">
+            <summary>The colours of the parts of the quick menu go this far towards this one, so that they belong to the rest.</summary>
+        </member>
+        <member name="P:VibeCast.MenuLook.Soft">
+            <summary>How round the corners are, compared with the classic ones.</summary>
         </member>
         <member name="T:VibeCast.OverlayWindow">
             <summary>
@@ -2309,6 +2387,75 @@
         <member name="M:VibeCast.Sounds.Mix(System.Double,System.ValueTuple{System.Double,System.Double,System.Double,System.Double}[])">
             <summary>Soft bell notes: pitch, start, loudness and how fast each dies away.</summary>
         </member>
+        <member name="T:VibeCast.Theming">
+            <summary>
+            The colours every menu is drawn with. They are brushes that change by themselves when the look does, so whatever is painted with one of them goes along,
+            also in plugins, whose lists and buttons are the ones from here. None of them may be frozen: use <see cref="P:VibeCast.Theming.Now"/> for a colour to keep.
+            </summary>
+        </member>
+        <member name="F:VibeCast.Theming.ChangeMs">
+            <summary>How long the colours take to change. A test makes it longer to see the way.</summary>
+        </member>
+        <member name="T:VibeCast.Theming.Set">
+            <summary>A brush belongs to the thread it is used on.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Quiet">
+            <summary>A film or a game is under the menus, which then keep to themselves.</summary>
+        </member>
+        <member name="E:VibeCast.Theming.Changed">
+            <summary>Corners and what is drawn at the edges are others. The colours are on their way already.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Tint">
+            <summary>A little of the accent, behind a drawing in it.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Lit">
+            <summary>The highlight of a list, and that of the quick menu.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Plate">
+            <summary>Behind the quick menu, and behind the menus at the side and dialogs.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Frame">
+            <summary>The line around a dialog.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.Raised">
+            <summary>A small card of its own, and what it ends with.</summary>
+        </member>
+        <member name="P:VibeCast.Theming.RimWide">
+            <summary>How thick that is. Pixels and tubes are thicker.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.Take(VibeCast.MenuLook,System.Boolean)">
+            <summary>The menus look like this from now on. On the thread of the windows.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.While(System.Windows.FrameworkElement,System.Action)">
+            <summary>What to do when the look changes, as long as this is on a page.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.IsCircle(System.Windows.Rect,System.Double)">
+            <summary>What is meant to be a circle or a pill stays one. Pixels make it in steps.</summary>
+        </member>
+        <member name="M:VibeCast.Theming.Outline(System.Windows.Rect,System.Double,VibeCast.MenuLook)">
+            <summary>The outline of something with corners as round as this, in the way of the look. As round as half its height it is a circle.</summary>
+        </member>
+        <member name="T:VibeCast.LookBorder">
+            <summary>A border with the corners of the look. In the classic one it is an ordinary border.</summary>
+        </member>
+        <member name="P:VibeCast.LookBorder.Touched">
+            <summary>What belongs to the look is drawn at its edges too. For large panels.</summary>
+        </member>
+        <member name="P:VibeCast.LookBorder.Lit">
+            <summary>It is the highlight.</summary>
+        </member>
+        <member name="M:VibeCast.LookBorder.Draw(System.Windows.Media.DrawingContext,System.Windows.Controls.Border)">
+            <summary>Draws a border in the way of the look. False when it is one that draws itself.</summary>
+        </member>
+        <member name="T:VibeCast.LookShape">
+            <summary>Something with the corners of the look that runs from place to place without any layout.</summary>
+        </member>
+        <member name="P:VibeCast.LookShape.Plain">
+            <summary>Whether what it draws depends on where it is by nothing but its outline.</summary>
+        </member>
+        <member name="M:VibeCast.LookShape.Rounded(System.Windows.Rect,System.Double,System.Int32)">
+            <param name="at">Where it goes.</param>
+        </member>
         <member name="T:VibeCast.Screen">
             <summary>One full page. Every remote, keyboard and media key arrives here as a <see cref="T:VibeCast.Nav"/>.</summary>
         </member>
@@ -2410,6 +2557,9 @@
         </member>
         <member name="P:VibeCast.ChipRow.HoverFocus">
             <summary>The focus follows the pointer, as in an ordinary menu.</summary>
+        </member>
+        <member name="M:VibeCast.ChipRow.Light.To(System.Windows.Rect,System.Double,System.Boolean,System.Boolean)">
+            <param name="fresh">Nothing was lit before, so it opens up in its place.</param>
         </member>
         <member name="M:VibeCast.ChipRow.PlacePill">
             <summary>Under the chip in focus, once that has its place.</summary>

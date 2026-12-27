@@ -124,7 +124,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                 Shape(["how", "asked"], ("id", A("string", "An id from a tool.")), ("find", A("string", "Instead of id: the exact title of a film, series or game, or words for a video.")), ("kind", One("With find.", ["film", "series", "video", "game"])), ("year", A("integer", "With find, for a film or series.")),
                     ("season", A("integer", "With episode: this episode of the series, which works for their own library.")), ("episode", A("integer", "With season.")),
                     ("scene", Words()), ("at", A("string", "The time of that part as h:mm:ss, such as from the internet. For a film or episode a rough idea of yours helps too: it is where they go when there are no subtitles to look in, and they are told that it is a guess. Give scene as well, for it corrects a time that is off.")),
-                    ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already, and when they told you to play it, for it starts sooner without.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started, page opens its page, queue adds it to the queue of the party.", ["play", "page", "queue"])))),
+                    ("say", A("string", "One short sentence that is shown before it starts, such as which film it is. Leave it out if you wrote something already, and when they told you to play it, for it starts sooner without.")), ("asked", A("boolean", "true when they told you to play, start or open it. false when they only described or asked for it.")), ("how", One("play starts it, or opens its page when it can't be started. page opens its page, only for somebody who wants to read about it or choose there and never for a scene they want to see. queue adds it to the queue of the party.", ["play", "page", "queue"])))),
         ];
     }
 
@@ -232,7 +232,14 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         foreach (var p in fit) _found[p.Id] = p;
         return fit;
     }
-    private static readonly TimeSpan Lookup = TimeSpan.FromSeconds(4);
+    /// <summary>A film can come from a list of all there are. When it is in their library too, that one is meant, for it starts at once.</summary>
+    internal static async Task<Pick> Theirs(IGuide guide, Pick pick, CancellationToken ct)
+    {
+        if (pick.Plays || pick.Mine || pick.Kind is not (PickKind.Film or PickKind.Series)) return pick;
+        try { return await guide.Mine(pick, ct).WaitAsync(Lookup, ct); }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return pick; }
+    }
+    private static readonly TimeSpan Lookup = TimeSpan.FromSeconds(8);
 
     public async Task<Result> Run(Wants w, CancellationToken ct)
     {
@@ -369,7 +376,10 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (which1.Count == 0) return No("This can't be found. Look for it with find, and say so if it isn't there.");
                     if (which1.Count > 1) return No($"Several are called that. Choose one by its id, or show them: {List(which1)}");
                     if (Act is null) return No("Not possible now.");
-                    var (pick, how, part) = (which1[0], o.Text("how") ?? "page", Begins(o));
+                    var (pick, how, part) = (await Theirs(guide, which1[0], ct), o.Text("how") ?? "page", Begins(o));
+                    _found[pick.Id] = pick;
+                    // They wanted a part of it, which was looked for before. It plays also when that isn't in there.
+                    if (how == "page" && _readAhead.Contains(pick.Id)) how = "play";
                     if (how == "queue" || pick.Kind == PickKind.Game) part = null; else if (part is not null) how = "play";
                     if (part is not null && pick.Plays && await Landing.Ahead(guide, pick, part, ct) is { } ahead)
                     {
@@ -387,6 +397,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         }
                         part = ahead.Place;
                     }
+                    Log?.Invoke($"opens one: {how}, {(pick.Mine ? "of their own" : "not their own")}, {(pick.Plays ? "starts" : "has a page")}{(part is null ? "" : $", a part, {part.How}{(part.Sure ? "" : ", not looked up yet")}")}");
                     if (o.Text("say")?.Trim() is { Length: > 0 } before) Says?.Invoke(before);
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
                     if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }

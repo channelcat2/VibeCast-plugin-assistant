@@ -154,6 +154,19 @@ public class LandingTests
     }
 
     [Fact]
+    public async Task AFilmFromTheCatalogueStartsFromTheirLibrary()
+    {
+        var (g, opened) = (new FakeGuide { Idle = true, Reads = Script, Elsewhere = true }, new List<(string Id, string How, Place? Place)>());
+        var box = new Toolbox(g, () => new(false, true)) { Act = (p, how, place) => { opened.Add((p.Id, how, place)); return Task.FromResult<string?>(null); } };
+        Assert.Contains("It starts at 0:10:05", (await Open(box, "\"scene\":[\"Wilson\"]")).Text);
+        Assert.Equal(("plex:1", "play", S(605)), (opened[0].Id, opened[0].How, opened[0].Place!.At));
+        // The words don't fit, and then it gives up on the part: it plays all the same, and doesn't stop at the page.
+        Assert.True((await Open(box, "\"scene\":[\"submarine\"]")).Wrong);
+        await box.Run(new("2", Toolbox.Open, (JsonObject)JsonNode.Parse("""{"id":"plex:1","how":"page","asked":true}""")!), default);
+        Assert.Equal(("plex:1", "play"), (opened[1].Id, opened[1].How));
+    }
+
+    [Fact]
     public async Task WhoeverAnswersReadsItOnceWhenTheWordsDontFit()
     {
         var (box, _, opened) = Opens(true, Script);
