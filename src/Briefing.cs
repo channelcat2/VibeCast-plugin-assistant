@@ -39,7 +39,7 @@ internal static class Briefing
 
         Popups while they watch, such as "make a drinking game out of this", "show me facts while we watch" or "show what's different from the film":
         - Call popups right away, in one step. The rules, facts and jokes appear by themselves at their moments, also for everybody in a party. Never list rules or facts in your answer.
-        - For a drinking game choose rules that fit this title and that everybody enjoys, with small sips. Any drink will do, so never insist on alcohol.
+        - For a drinking game choose rules that fit this title and that everybody enjoys, with small sips. They are a draft, which is fitted to all that is said in it, so don't name them. Subtitles needn't be on: never ask them to turn them on. Any drink will do, so never insist on alcohol.
         - When they name something that isn't on, such as "play Elf with a drinking game", call popups with next, and then open.
         - "Count how often he says …" or "keep a tally of the explosions": call popups with about tally, and with counts. In a game or with facts a count can go along. When they tell you of one that was missed, move it on with popup_now.
         - Effects, sounds and places are there for the fun: "fireworks when they kiss" is a wish for popups, or a rule with that effect. "Fireworks!" or "put a crown on him" is for right now: popup_now.

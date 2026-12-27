@@ -121,7 +121,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     ("title", A("string", "Two to four words for it, such as Drinking game.")), ("wish", A("string", "All they want, in the language they speak, with what matters to whoever writes the popups. For differences name both versions exactly, such as the series of 2026 and the film of 2001.")),
                     ("rules", new JsonObject
                     {
-                        ["type"] = "array", ["description"] = "For a game: 3 to 6 rules that fit this very title and come true now and then, not all the time. Give their own rules if they said some.", ["items"] = new JsonObject
+                        ["type"] = "array", ["description"] = "For a game: 3 to 6 rules that fit this very title and come true now and then, not all the time. Give their own rules if they said some, and set own. Otherwise they are a draft: all subtitles are read before it begins, and the rules are fitted to what is really said.", ["items"] = new JsonObject
                         {
                             ["type"] = "object", ["properties"] = new JsonObject
                             {
@@ -130,6 +130,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                             }, ["required"] = new JsonArray("when", "do", "emoji"),
                         },
                     }),
+                    ("own", A("boolean", "true when they said the rules themselves, so that these stay exactly as they are.")),
                     ("counts", new JsonObject
                     {
                         ["type"] = "array", ["description"] = "Up to 4 things that are counted on the screen all the time, each with its number at the top right. With a drinking game one for the sips is fun. With change, all counts there are to be: one with the same name goes on from where it is.", ["items"] = new JsonObject
@@ -420,7 +421,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (popups.Next) return Say("They begin with what is started next. Call open now.");
                     if (!plays) return Say("Nothing plays yet. They begin with the next film, episode or video that is started. Tell them so in one sentence" + (o.Text("say") is null ? "." : ", if you haven't."));
                     Changed?.Invoke();
-                    return Say("They begin as soon as it plays on, and the rules of a game are shown first.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
+                    return Say("They begin as soon as it plays on. All of the subtitles are read first when they can be had, also while they are off, which can take a minute. Then the rules of a game are shown.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
                 case Undo:
                     TakenBack?.Invoke();
                     return Say("Nothing was done, and they were told so.") with { Ends = true };

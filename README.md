@@ -16,7 +16,7 @@ Answers are read aloud with a natural voice that is made on the PC. Its files (3
 
 With Gemini, and with one of the models of ChatGPT, it can also send the recording of your voice instead of only the words. That is off until you turn it on. During a film or an episode you can ask "who is that?" or "what did they just say?", or say "skip to the part where they find the boat" and "make it better quality".
 
-It can also write popups that VibeCast shows over what plays, at the right moment: a drinking game, facts, what is different from another version, a running tally, effects and sounds. They are written a part at a time from the subtitles, and change when the person asks for it. What VibeCast hears by itself, such as the words of a rule, costs no request.
+It can also write popups that VibeCast shows over what plays, at the right moment: a drinking game, facts, what is different from another version, a running tally, effects and sounds. All of the subtitles are read once before, also while they are off, so that the rules of a game go by what is really said. Then they are written a part at a time, and change when the person asks for it. What VibeCast hears by itself, such as the words of a rule, costs no request.
 
 The name of the open app goes along with each question, so that it is searched first. What was watched and what is on the screen are only sent after the person has turned that on. Pictures of films from their own Plex have a switch of their own, which is off too. Keys and sign-ins are encrypted for the Windows user, and are never logged.
 

@@ -33,6 +33,8 @@ def plan(words, results):
     if "they want a pack of this" in w:
         return [("say", "name | Heists of the nineties\nfilm | Heat | 1995 | two men who can't stop\nfilm | Ronin | 1998 | the best car chases\nfilm | Jackie Brown | 1997 | everybody fools everybody\nfilm | The Usual Suspects | 1995 | who is it\nfilm | Out of Sight | 1998 | a thief and a marshal\nfilm | Entrapment | 1999 | lasers\nvideo | bank heist scene | best | short\n")]
     if re.match(r"1 \| ", words): return [("say", "\n".join(f"{i + 1} | 0.7 0.4" for i in range(len(words.splitlines()))))] # Places in pictures.
+    if "all of the subtitles:" in w: # Read before it begins, for the rules.
+        return [("say", "name | Read ahead\nrule | Somebody says subtitle | Take a sip | 🍺 | subtitle | count: sips\nrule | A door slams | Take two sips | 🚪 |\nscene | 0:01:00 | Something happens")]
     if "write popups from" in w:
         # One of each kind on the lines that are there, which is much denser than a real one.
         lines = re.findall(r"^(\d+:\d\d:\d\d) (.+)$", words.split("The subtitles:")[1], re.M) if "The subtitles:" in words else []
