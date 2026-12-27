@@ -141,4 +141,23 @@ public class RightCountTests
         Assert.Equal("🐸 Somebody says “swamp”: take a sip", guide.Popped[0].All.Find(p => p.Kind == PopupKind.Rules)!.Text);
         Assert.Empty(_told);
     }
+
+    [Fact]
+    public async Task The_menu_says_what_it_is_doing()
+    {
+        var reads = new TaskCompletionSource<string?>();
+        var guide = Talking;
+        using var stop = new CancellationTokenSource();
+        var given = new List<IPopups>();
+        var by = new Popping(guide, (b, _, _, _) => b == Popping.Reader ? reads.Task : Task.FromResult<string?>("none"), false, () => false, _ => { }, _told.Add) { Looks = TimeSpan.FromMilliseconds(10), Coming = TimeSpan.FromMilliseconds(100), Patience = TimeSpan.FromMinutes(5), Begins = given.Add };
+        var run = by.Run(Game, stop.Token);
+        for (var i = 0; i < 6000 && !(guide.Popped.Count > 0 && guide.Popped[0].State.Length > 0); i++) await Task.Delay(10);
+        Assert.StartsWith("Reading the subtitles", guide.Popped[0].State);
+        Assert.Same(guide.Popped[0], Assert.Single(given));
+        reads.SetResult(Found);
+        for (var i = 0; i < 6000 && (guide.Popped[0].State.Length > 0 || !guide.Popped[0].All.Any(p => p.Kind == PopupKind.Rules)); i++) await Task.Delay(10);
+        Assert.Equal("", guide.Popped[0].State);
+        stop.Cancel();
+        try { await run; } catch (OperationCanceledException) { }
+    }
 }

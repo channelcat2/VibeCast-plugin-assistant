@@ -278,6 +278,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     }
     /// <summary>So long it takes to read the rules.</summary>
     internal TimeSpan Reads { get; set; } = TimeSpan.FromSeconds(8);
+    /// <summary>They are there for a film, and can be given their part of the menu.</summary>
+    public Action<IPopups> Begins { get; init; } = _ => { };
     internal bool RulesSeen => _rulesSeen;
 
     private void Rules(IPopups popups, TimeSpan at)
@@ -336,6 +338,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         {
             if (await guide.Popups(Wish.Name) is not { } popups) { await Task.Delay(Looks, ct); if ((on = await Watching(ct)) is null) return; continue; }
             (On, popups.Quiet) = (popups, Quiet());
+            Begins(popups);
             try { on = await One(popups, on, ct); }
             finally { if (On == popups) On = null; if (ct.IsCancellationRequested) popups.End(); }
         }
@@ -414,6 +417,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 if (!_ruled) Rules(popups, at);
                 if (Far(at)) Hears(at);
             }
+            popups.State = holds ? "Reading the subtitles to make the game…" : reading is { IsCompleted: false } || Unknown.Writes && _covered.Count == 0 && fails == 0 ? "Looking for good moments…" : "";
             KeepRules(popups, at);
             if (!holds && !placed && outline is { Length: > 0 }) { placed = true; Comes(outline); }
             if (popups.Paused) { await Task.Delay(Looks, ct); continue; }
@@ -490,7 +494,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 if (_changedAt is { } since && one.At <= since && (one.Kind != PopupKind.Count || had.Contains(one.Tally))) continue;
                 (one.Kind == PopupKind.Count ? counted : cards).Add(one);
             }
-            foreach (var one in cards.OrderBy(p => p.At)) if (Apart(one)) Plan([one]); else if (one.Tally.Length > 0) counted.Add(OfCount(one.Tally, one.At, one.By));
+            foreach (var one in cards.OrderBy(p => p.At)) if (Apart(one)) Plan([one]); else if (one.Tally.Length > 0) counted.Add(Uncarded(one));
             Tell(counted);
             log($"popups: {cards.Count + counted.Count} moments were found in all of it, for {_known.Count} rules and counts");
         }
@@ -518,7 +522,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 for (var i = 0; i < lines.Count; i++)
                     if (lines[i].At > after && words.Any(w => w.In(plain[i], Next(i))) && OfRule(rule, lines[i].At + TimeSpan.FromSeconds(1), "") is var one && !_written.Any(o => o is not null && o.Kind == one.Kind && o.At == one.At && o.Title == one.Title))
                         // It counts also when there is no room for a card.
-                        if (Apart(one)) Plan([one]); else if (rule.Tally.Length > 0) counted.Add(OfCount(rule.Tally, one.At, rule.By));
+                        if (Apart(one)) Plan([one]); else if (rule.Tally.Length > 0) counted.Add(Uncarded(one));
             }
             Tell(counted);
             if (lines.Count > 0) heard = lines[^1].At;
@@ -538,7 +542,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 if (fresh.Sum(l => count.Words.Sum(w => new Matching.Sought(w).Times(Matching.Of(l.Text), null))) is > 0 and var many) popups.Add([OfCount(count.Name, fresh[^1].At, many)]);
             foreach (var line in fresh)
                 if (Wish.Rules.FirstOrDefault(r => r.Words.Any(w => new Matching.Sought(w).In(Matching.Of(line.Text), null))) is { } rule && OfRule(rule, line.At, "") is var one)
-                    if (Apart(one)) { _written.Add(one); popups.Show(one); } else if (rule.Tally.Length > 0) popups.Add([OfCount(rule.Tally, one.At, rule.By)]);
+                    if (Apart(one)) { _written.Add(one); popups.Show(one); } else if (rule.Tally.Length > 0) popups.Add([Uncarded(one)]);
             said = lines.Count;
         }
         bool Apart(Popup p) => _written.All(o => o is null || (o.At - p.At).Duration() >= Wish.Gap);
@@ -681,6 +685,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     private int Count => _written.Count(p => p is not null);
     private static string Small(string s) => s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
     private static Popup OfRule(PopupRule rule, TimeSpan at, string note) => new(at, PopupKind.Game, rule.Emoji, note.Length > 0 ? note : rule.When) { Title = rule.Do, Effect = rule.Effect, Sound = rule.Sound, Tally = rule.Tally, By = rule.By };
+    /// <summary>It only counts, for there is no room for its card. What it was stays with it for the timeline.</summary>
+    private static Popup Uncarded(Popup one) => OfCount(one.Tally, one.At, one.By) with { Emoji = one.Emoji, Text = one.Text };
     private static Popup OfCount(string name, TimeSpan at, int by) => new(at, PopupKind.Count, "", "") { Tally = name, By = by };
     /// <summary>These say "here", and are nothing without a place.</summary>
     private static bool Points(string effect) => effect is "circle" or "arrow" or "spotlight";

@@ -114,6 +114,10 @@ internal sealed class FakePopups(string name) : IPopups
     public Dictionary<string, int> Counted { get; } = [];
     public int Total(string tally) => Counted.GetValueOrDefault(tally);
     public void Count(string tally, int by) => Counted[tally] = Total(tally) + by;
+    public string State { get; set { if (field != value) States.Add(field = value); } } = "";
+    public List<string> States { get; } = [];
+    public Action<string>? Change { get; set; }
+    public Func<IEnumerable<MenuItem>>? Menu { get; set; }
     public void End() => Open = false;
 }
 

@@ -214,7 +214,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         var ran = _pops is not null;
         EndPopups();
         if (wish is null) return Task.FromResult(ran ? null : "There are no popups running.");
-        var pops = _pops = new(new(_host.Guide, (brief, words, pictures, ct) => Once(brief, words, brief == Popping.Placer ? "looked for places" : brief.Internet ? "looked up for popups" : "wrote popups", ct, pictures: pictures), _settings.Internet, () => _settings.Screen && _settings.Pictures && Service is { From: null }, _host.Log, s => _host.Tell(wish.Name, s, MenuIcons.About)) { Quiet = () => !_settings.PopupSounds }, new());
+        var pops = _pops = new(new(_host.Guide, (brief, words, pictures, ct) => Once(brief, words, brief == Popping.Placer ? "looked for places" : brief.Internet ? "looked up for popups" : "wrote popups", ct, pictures: pictures), _settings.Internet, () => _settings.Screen && _settings.Pictures && Service is { From: null }, _host.Log, s => _host.Tell(wish.Name, s, MenuIcons.About)) { Begins = p => { p.Change = words => Ask($"Change the popups that are running: {words}"); p.Menu = () => _pops is { } mine && mine.By.On == p ? OwnLines(mine.By) : []; }, Quiet = () => !_settings.PopupSounds }, new());
         _ = Runs();
         return Task.FromResult<string?>(null);
 
@@ -226,14 +226,13 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         }
     }
 
-    /// <summary>One line of the menu, only while there are any.</summary>
-    private IEnumerable<MenuItem> PopupLines()
+    /// <summary>Their lines in the menu while they wait for the film to go on, or for the next one. While it plays, they have a part of the menu for themselves.</summary>
+    private IEnumerable<MenuItem> PopupLines() => _pops is not { } pops || pops.By.On is { } on && (on.At is not null || on.State.Length > 0) ? [] : OwnLines(pops.By);
+
+    private IEnumerable<MenuItem> OwnLines(Popping by)
     {
-        if (_pops is not { } pops) yield break;
-        if (pops.By.On is { } on)
-            yield return new($"Popups: {pops.By.Wish.Name}", () => on.Paused = !on.Paused, Then.Stay) { Icon = MenuIcons.About, On = () => !on.Paused, Help = "Turn this off to hide them for a while. You can also ask the assistant to change them." };
-        yield return new("Popup sounds", () => { _settings.PopupSounds = !_settings.PopupSounds; Save(); if (pops.By.On is { } now) now.Quiet = !_settings.PopupSounds; }, Then.Stay) { Icon = MenuIcons.Sound, On = () => _settings.PopupSounds, Help = "The sounds of popups. There are none while your receiver gets the film's sound untouched, as with Dolby Atmos." };
-        yield return new("End popups", EndPopups) { Icon = MenuIcons.Leave, Help = pops.By.On is null ? $"“{pops.By.Wish.Name}” begins with the next thing you play." : "No more popups for this. Ask the assistant for new ones any time." };
+        yield return new("Popup sounds", () => { _settings.PopupSounds = !_settings.PopupSounds; Save(); if (by.On is { } now) now.Quiet = !_settings.PopupSounds; }, Then.Stay) { Icon = MenuIcons.Sound, On = () => _settings.PopupSounds, Help = "The sounds of popups. There are none while your receiver gets the film's sound untouched, as with Dolby Atmos." };
+        yield return new("End popups", EndPopups) { Icon = MenuIcons.Leave, Help = by.On is null ? $"“{by.Wish.Name}” begins with the next thing you play." : "No more popups for this. Ask the assistant for new ones any time." };
     }
 
     // ---- The wrong scene ----

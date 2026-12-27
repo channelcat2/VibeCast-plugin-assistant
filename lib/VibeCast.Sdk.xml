@@ -1333,6 +1333,15 @@
         <member name="M:VibeCast.IPopups.Count(System.String,System.Int32)">
             <summary>Moves a tally on, without a popup.</summary>
         </member>
+        <member name="P:VibeCast.IPopups.State">
+            <summary>What goes on while there is nothing to see yet, in a few words, for the quick menu. Empty when all is there. Since version 47.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Change">
+            <summary>Takes what somebody wants to be different, in their own words, such as "make the rules harder". The quick menu asks for it, and is gone by then. Since version 47.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Menu">
+            <summary>More lines for their part of the quick menu, each with a drawing. VibeCast has those for the timeline, the rules, the counts and pausing itself. Since version 47.</summary>
+        </member>
         <member name="M:VibeCast.IPopups.Show(VibeCast.Core.Popup)">
             <summary>Shows one now, whatever its time is. Lost while something lies over the film.</summary>
         </member>
