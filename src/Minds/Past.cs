@@ -21,7 +21,19 @@ internal abstract class Past : IMind
     }
     private const int MostSound = 8_000_000;
     private int _heard;
-    public void Hear(IReadOnlyList<Result> results) => Items.AddRange(results.Select(Came));
+    public void Hear(IReadOnlyList<Result> results)
+    {
+        Items.AddRange(results.Select(Came));
+        // After all results, for not every service takes pictures inside of one.
+        foreach (var r in results) if (r.Pictures.Count > 0) Items.Add(Shown($"(What {r.Name} brought.)", r.Pictures));
+    }
+    public bool Sees => true;
+    public void Hear(string words, IReadOnlyList<Picture> pictures)
+    {
+        _from = Items.Count;
+        Items.Add(pictures.Count == 0 ? Said(words, null) : Shown(words, pictures));
+    }
+    protected abstract JsonObject Shown(string words, IReadOnlyList<Picture> pictures);
 
     protected abstract JsonObject Said(string words, byte[]? sound);
     protected abstract JsonObject Came(Result r);

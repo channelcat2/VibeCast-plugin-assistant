@@ -14,6 +14,11 @@ internal sealed class Gemini(string key, string model, Brief brief, string addre
         ["type"] = "user_input",
         ["content"] = sound is null ? words : new JsonArray(new JsonObject { ["type"] = "text", ["text"] = words }, new JsonObject { ["type"] = "audio", ["data"] = Convert.ToBase64String(sound), ["mime_type"] = "audio/wav" }),
     };
+    protected override JsonObject Shown(string words, IReadOnlyList<Picture> pictures) => new()
+    {
+        ["type"] = "user_input",
+        ["content"] = new JsonArray([.. pictures.SelectMany(p => new JsonNode[] { new JsonObject { ["type"] = "text", ["text"] = p.Label }, new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(p.Jpeg), ["mime_type"] = "image/jpeg" } }), new JsonObject { ["type"] = "text", ["text"] = words }]),
+    };
     protected override JsonObject Came(Result r) => new()
     {
         ["type"] = "function_result", ["name"] = r.Name, ["call_id"] = r.Id, ["result"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = r.Wrong ? $"Error: {r.Text}" : r.Text }),

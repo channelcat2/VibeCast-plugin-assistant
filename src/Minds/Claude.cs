@@ -58,10 +58,28 @@ internal sealed class Claude : IMind
         _past.Add(new BetaUserMessageParam { Content = says });
     }
 
+    public bool Sees => true;
+    public void Hear(string words, IReadOnlyList<Picture> pictures)
+    {
+        (_from, _before) = (_past.Count, [.. _waiting]);
+        _past.Add(new BetaUserMessageParam { Content = (List<BetaContentBlockParam>)[.. _waiting, .. Shown(pictures), new BetaTextBlockParam { Text = words }] });
+        _waiting.Clear();
+    }
+    private static IEnumerable<BetaContentBlockParam> Shown(IReadOnlyList<Picture> pictures)
+    {
+        foreach (var p in pictures)
+        {
+            yield return new BetaTextBlockParam { Text = p.Label };
+            yield return new BetaImageBlockParam { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(p.Jpeg), MediaType = MediaType.ImageJpeg } };
+        }
+    }
+
     private List<BetaContentBlockParam> _waiting = [];
     public void Hear(IReadOnlyList<Result> results)
     {
         foreach (var r in results) _waiting.Add(new BetaToolResultBlockParam { ToolUseID = r.Id, Content = r.Text, IsError = r.Wrong });
+        // Results come first in a message, and the pictures after all of them.
+        foreach (var r in results) _waiting.AddRange(Shown(r.Pictures));
     }
 
     public async IAsyncEnumerable<Bit> Answer([EnumeratorCancellation] CancellationToken ct)

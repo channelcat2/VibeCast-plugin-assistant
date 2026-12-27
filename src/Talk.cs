@@ -106,7 +106,7 @@ internal sealed class Talk
             // When all is said and shown there is nothing left to answer. It hears that along with the next question.
             // Unless it praised something that isn't there: then it has to say so.
             var told = Wording.Bare(_words.ToString());
-            if ((_said || wants.Any(w => w.Name is Toolbox.Open or Toolbox.Go or Toolbox.Hunt or Toolbox.Undo)) && wants.Zip(results).All(b => b.First.Name is Toolbox.Show or Toolbox.Open or Toolbox.Go || b.Second.Ends) && results.All(r => !r.Wrong && !r.Lost.Any(l => told.Contains(Wording.Bare(l), StringComparison.Ordinal)))) { _said = false; return; }
+            if ((_said || wants.Any(w => w.Name is Toolbox.Open or Toolbox.Go or Toolbox.Hunt or Toolbox.Undo or Toolbox.PopNow)) && wants.Zip(results).All(b => b.First.Name is Toolbox.Show or Toolbox.Open or Toolbox.Go || b.Second.Ends) && results.All(r => !r.Wrong && !r.Lost.Any(l => told.Contains(Wording.Bare(l), StringComparison.Ordinal)))) { _said = false; return; }
             Doing?.Invoke(null);
         }
         _said = false;

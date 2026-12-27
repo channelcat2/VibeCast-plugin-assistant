@@ -24,6 +24,11 @@ internal sealed class Responses(ResponsesPlace place, string model, Brief brief)
         ["role"] = "user",
         ["content"] = sound is null ? words : new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = words }, new JsonObject { ["type"] = "input_audio", ["audio_url"] = "data:audio/wav;base64," + Convert.ToBase64String(sound) }),
     };
+    protected override JsonObject Shown(string words, IReadOnlyList<Picture> pictures) => new()
+    {
+        ["role"] = "user",
+        ["content"] = new JsonArray([.. pictures.SelectMany(p => new JsonNode[] { new JsonObject { ["type"] = "input_text", ["text"] = p.Label }, new JsonObject { ["type"] = "input_image", ["image_url"] = "data:image/jpeg;base64," + Convert.ToBase64String(p.Jpeg) } }), new JsonObject { ["type"] = "input_text", ["text"] = words }]),
+    };
     protected override JsonObject Came(Result r) => new() { ["type"] = "function_call_output", ["call_id"] = r.Id, ["output"] = r.Wrong ? $"Error: {r.Text}" : r.Text };
 
     /// <summary>Null when there are none: a group without a tool in it is refused, and the whole question with it.</summary>

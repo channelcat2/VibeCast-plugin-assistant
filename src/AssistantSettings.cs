@@ -80,6 +80,10 @@ internal sealed class AssistantSettings
     public bool History { get; set; }
     /// <summary>What is on the screen may be sent. Off until the person turns it on.</summary>
     public bool Screen { get; set; }
+    /// <summary>Pictures of films and series in Plex may be sent. Off until the person turns it on.</summary>
+    public bool Pictures { get; set; }
+    /// <summary>Popups may be heard.</summary>
+    public bool PopupSounds { get; set; } = true;
 
     /// <summary>The services that may be sent recordings. Each is allowed by itself, for yes to one of them is not yes to another.</summary>
     public HashSet<string> Hears { get; set; } = [];

@@ -56,6 +56,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
             pass => { _settings.Plan = pass is null ? null : host.Protect(System.Text.Json.JsonSerializer.Serialize(pass)); Save(); });
         host.AddAssistant(new(Takes, (words, resume) => Heard(words, null, resume)) { Suggest = Named, Plan = Planned, Judge = Judges, CanSuggest = () => _settings.Ready, Listens = () => _settings.SendsSound, Hear = Heard, Read = ReadOut, TakeBack = TakeBack, Hint = () => Prepared() && _settings.Ready && host.Playing && !_settings.ByName ? "who is that?" : _settings.Ready ? _settings.ByName ? $"ask {Who} for something cozy" : "something cozy for tonight" : null, Hush = Hush });
         host.AddApp(new PluginApp("assistant", new Look("Assistant", "Say what you're in the mood for", Look.Rgb(0x1B1030), Look.Rgb(0x6C5CE7), Look.Rgb(0xF2A65C), [("M12 2L14.4 9.6 22 12 14.4 14.4 12 22 9.6 14.4 2 12 9.6 9.6Z", 1)]), () => new StartScreen(this, host)));
+        host.AddMenu(PopupLines);
         host.AddSettings(() => SettingsList.Of(this));
         Assist.Service.OnlyOwn();
         host.Provide<IAnswerers>(this);
@@ -69,6 +70,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     {
         _host.ProfileChanged -= Changed;
         _landing?.Cancel();
+        EndPopups();
         StopKeys();
         _talk?.Close();
         _speaker?.Dispose();
@@ -78,7 +80,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private void Read() => _settings = AssistantSettings.Load(_host.ProfileData, _host.Log);
     internal void Save() => _settings.Save(_host.Log);
-    private void Changed() { StopKeys(); Forget(); PlanModels = []; Read(); }
+    private void Changed() { StopKeys(); EndPopups(); Forget(); PlanModels = []; Read(); }
 
     /// <summary>The next question begins a new conversation. Needed whenever somebody else answers, or it is told something else.</summary>
     internal void Forget() { _talk?.Close(); _talk = null; _past.Clear(); _did.Clear(); Hush(); }
@@ -173,10 +175,65 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         if (looks is not null && await looks is { Count: > 0 } known && _talk == talk && _page == page0 && _asked == words)
             note += $"\n(They said only this. VibeCast has looked it up as a title, and they see these cards already: {_tools!.Known(known)} If one of them is what they mean, or these are what they want to choose from, say so in one short sentence and call nothing. Call open only when their words ask for it to start. If they mean something else, answer that as usual.)";
         if (_talk != talk || _page != page0 || _asked != words) return;
-        var around = Briefing.Around(DateTime.Now, on, _settings.Screen && talk.Looked, _did, recalls);
+        var around = Briefing.Around(DateTime.Now, on, _settings.Screen && talk.Looked, _did, recalls, _settings.Screen && _pops is { } pops ? pops.By.Wish.Told + (pops.By.Latest is { } latest ? $" The last one they saw is {latest}" : "") : null);
         _did.Clear();
         _answer.Clear();
         await talk.Ask(words, around + note, sound);
+    }
+
+    // ---- Popups while they watch ----
+
+    private sealed record Pops(Popping By, CancellationTokenSource Stop);
+    private Pops? _pops;
+
+    /// <summary>One right now, also when there are no others.</summary>
+    private async Task<string?> PutNow(VibeCast.Core.Popup p)
+    {
+        // The page covers the film, so what is to be seen waits until it is closed.
+        if (_page is not null && p.Kind != VibeCast.Core.PopupKind.Count)
+        {
+            if (await _host.Guide.Now() is not { App: not null } film || film.At == default && !film.Playing) return "Nothing plays now.";
+            _puts.Add(p);
+            return null;
+        }
+        if (_pops is { By.On: not null } pops) return pops.By.Now(p);
+        if (p.Kind == VibeCast.Core.PopupKind.Count) return "Nothing is counted now. Begin that with popups.";
+        if (await _host.Guide.Now() is not { Playing: true } now || await _host.Guide.Popups("Popup") is not { } alone) return "Nothing plays now.";
+        alone.Quiet = !_settings.PopupSounds;
+        if (p.Fitting() is { } fits) alone.Add([fits with { At = now.At + TimeSpan.FromSeconds(1) }]);
+        return null;
+    }
+
+    private readonly List<VibeCast.Core.Popup> _puts = [];
+
+    private void EndPopups() { _pops?.Stop.Cancel(); _pops = null; }
+
+    /// <summary>Begins them, in the place of those before. Null ends them.</summary>
+    private Task<string?> Pop(PopupWish? wish)
+    {
+        var ran = _pops is not null;
+        EndPopups();
+        if (wish is null) return Task.FromResult(ran ? null : "There are no popups running.");
+        var pops = _pops = new(new(_host.Guide, (brief, words, pictures, ct) => Once(brief, words, brief == Popping.Placer ? "looked for places" : brief.Internet ? "looked up for popups" : "wrote popups", ct, pictures: pictures), _settings.Internet, () => _settings.Screen && _settings.Pictures && Service is { From: null }, _host.Log, s => _host.Tell(wish.Name, s, MenuIcons.About)) { Quiet = () => !_settings.PopupSounds }, new());
+        _ = Runs();
+        return Task.FromResult<string?>(null);
+
+        async Task Runs()
+        {
+            try { await pops.By.Run(wish, pops.Stop.Token); }
+            catch (OperationCanceledException) { }
+            finally { if (_pops == pops) _pops = null; }
+        }
+    }
+
+    /// <summary>One line of the menu, only while there are any.</summary>
+    private IEnumerable<MenuItem> PopupLines()
+    {
+        if (_pops is not { } pops) yield break;
+        if (pops.By.On is { } on)
+            yield return new($"Popups: {pops.By.Wish.Name}", () => on.Paused = !on.Paused, Then.Stay) { Icon = MenuIcons.About, On = () => !on.Paused, Help = "Turn this off to hide them for a while. You can also ask the assistant to change them." };
+        yield return new("Popup sounds", () => { _settings.PopupSounds = !_settings.PopupSounds; Save(); if (pops.By.On is { } now) now.Quiet = !_settings.PopupSounds; }, Then.Stay) { Icon = MenuIcons.Sound, On = () => _settings.PopupSounds, Help = "The sounds of popups. There are none while your receiver gets the film's sound untouched, as with Dolby Atmos." };
+        yield return new("End popups", EndPopups) { Icon = MenuIcons.Leave, Help = pops.By.On is null ? $"“{pops.By.Wish.Name}” begins with the next thing you play." : "No more popups for this. Ask the assistant for new ones any time." };
     }
 
     // ---- The wrong scene ----
@@ -258,7 +315,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private Talk Begin(IMind mind)
     {
-        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Seek = SearchIn, Asked = () => _asked, Log = _host.Log };
+        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen, _settings.Pictures)) { Sees = mind.Sees, Put = PutNow, Act = Start, Move = Go, Seek = SearchIn, Pop = Pop, Popups = () => _pops?.By, Asked = () => _asked, Log = _host.Log };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;
@@ -341,14 +398,14 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     private static string Why(Exception e) => e is Trouble t ? t.Note : e.GetType().Name;
 
     /// <summary>One question that nobody sees. Null when there is no answer.</summary>
-    private async Task<string?> Once(Brief brief, string ask, string about, CancellationToken ct, Action<Trouble>? fails = null)
+    private async Task<string?> Once(Brief brief, string ask, string about, CancellationToken ct, Action<Trouble>? fails = null, IReadOnlyList<Picture>? pictures = null)
     {
         var began = Environment.TickCount64;
         try
         {
             if (UsesPlan && PlanModels.Length == 0 && AssistantSettings.Standin is null) await LoadPlanModels();
             var mind = await Task.Run(() => Mind(brief), ct);
-            var answer = await Suggester.Answer(mind, ask, ct);
+            var answer = await Suggester.Answer(mind, ask, ct, pictures);
             _host.Log($"{about} after {Environment.TickCount64 - began} ms");
             return answer;
         }
@@ -520,7 +577,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         Stay();
         _opens = opens;
         var (page, from) = (_page, Environment.TickCount64);
-        var least = opens is null ? Math.Clamp(1500 + _answer.Length * (_settings.Aloud ? 20 : 45), 1800, 9000) : Math.Clamp(1000 + _answer.Length * (_settings.Aloud ? 15 : 30), 1500, 4000);
+        var least = opens is null ? _answer.Length == 0 && _puts.Count > 0 ? 300 : Math.Clamp(1500 + _answer.Length * (_settings.Aloud ? 20 : 45), 1800, 9000) : Math.Clamp(1000 + _answer.Length * (_settings.Aloud ? 15 : 30), 1500, 4000);
         var leaving = _leaving = new() { Interval = TimeSpan.FromMilliseconds(150) };
         leaving.Tick += (_, _) =>
         {
@@ -564,12 +621,12 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     internal void Allow(string what)
     {
-        var history = what == "history";
+        var (history, pictures) = (what == "history", what == "pictures");
         _host.ShowMenu(() =>
         [
-            new("Allow", () => { if (history) _settings.History = true; else _settings.Screen = true; Save(); Ask(_asked, history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)", _settings.SendsSound ? _sound : null); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : $"When you ask, the app, title and subtitles of what's on go to {Who}. Never a picture." },
+            new("Allow", () => { if (history) _settings.History = true; else if (pictures) _settings.Pictures = true; else _settings.Screen = true; Save(); Ask(_asked, pictures ? "\n(They have just allowed you to see pictures of their Plex films.)" : history ? "\n(They have just allowed you to see what they watched.)" : "\n(They have just allowed you to see what is on the screen.)", _settings.SendsSound ? _sound : null); }) { Icon = MenuIcons.Check, Help = history ? $"What you watched and played, and when, goes to {Who} when a question needs it." : pictures ? SettingsList.PicturesHelp(Who) : $"When you ask, the app, title and subtitles of what's on go to {Who}. Pictures are asked for separately." },
             new("Not now", () => { }) { Icon = MenuIcons.Leave, Help = "Nothing changes. You can allow it later in the settings." },
-        ], history ? "Send what I watched?" : "Send what's on?");
+        ], history ? "Send what I watched?" : pictures ? "Send pictures of the film?" : "Send what's on?");
     }
 
     internal void Menu(Pick p) => _host.ShowMenu(() =>
@@ -676,6 +733,10 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         (_resume, _goes, _leaves) = (null, null, false);
         _opens = null;
         if (goes is { } at) _ = PlayFrom(at, resume); else resume?.Invoke();
+        foreach (var p in _puts.ToList()) _ = Puts(p);
+        _puts.Clear();
+
+        async Task Puts(VibeCast.Core.Popup p) { string? not = null; for (var tries = 0; tries < 8; tries++) { await Task.Delay(400); if ((not = await PutNow(p)) is null) return; } _host.Log($"popup: {not}"); }
     }
 
     private async Task PlayFrom(TimeSpan at, Action? resume)

@@ -213,7 +213,7 @@ internal sealed class TalkScreen : Screen
         _words?.End();
         Chips();
         // They asked about what is on, which can't be answered without it. So it is offered at once, and takes one press.
-        if (_refused == "screen" && trouble is null && !_offered) { _offered = true; _plugin.Allow("screen"); }
+        if (_refused is "screen" or "pictures" && trouble is null && !_offered) { _offered = true; _plugin.Allow(_refused); }
     }
     private bool _offered;
 
@@ -235,7 +235,7 @@ internal sealed class TalkScreen : Screen
             if (_trouble is not null) Add("Try again", _plugin.Again);
             if (_trouble is not null && _plugin.CanSearch) Add("Search instead", _plugin.SearchInstead);
             if (_plugin.LimitReached(_trouble)) Add("Manage usage", () => ChatGptPlan.Browse(ChatGptPlan.Usage));
-            if (_refused is { } what) Add(what == "history" ? "Let it see what I watched" : "Let it see what's on", () => _plugin.Allow(what));
+            if (_refused is { } what) Add(what == "history" ? "Let it see what I watched" : what == "pictures" ? "Let it see the picture" : "Let it see what's on", () => _plugin.Allow(what));
             foreach (var r in _replies) Add(r, () => _plugin.Ask(r));
             if (_plugin.Talking) Add("Be quiet", _plugin.Hush);
             Add("Write", _plugin.Write);

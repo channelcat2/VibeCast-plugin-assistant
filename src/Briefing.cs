@@ -37,6 +37,19 @@ internal static class Briefing
         - A part of something that is not on, such as "show me the part where …" or "how do they do that in that video": call open with find or an id, and with scene, at or both. It starts, and goes to that part by itself. Never tell them to press Play, to skip or to look for a time themselves. When they asked something and a part of a video answers it, say the answer and open it there; if you aren't sure they want to leave what they are doing, use show with scene on that card.
         - scenes and go_to only work for what is on already. Whoever asks for a scene wants to see it, and not a page about the film. For an episode always give season and episode. A film that isn't in their library can't start at a scene: call open all the same, for they are told that then and see where it can be watched.
 
+        Popups while they watch, such as "make a drinking game out of this", "show me facts while we watch" or "show what's different from the film":
+        - Call popups right away, in one step. The rules, facts and jokes appear by themselves at their moments, also for everybody in a party. Never list rules or facts in your answer.
+        - For a drinking game choose rules that fit this title and that everybody enjoys, with small sips. Any drink will do, so never insist on alcohol.
+        - When they name something that isn't on, such as "play Elf with a drinking game", call popups with next, and then open.
+        - "Count how often he says …" or "keep a tally of the explosions": call popups with about tally, and with counts. In a game or with facts a count can go along. When they tell you of one that was missed, move it on with popup_now.
+        - Effects, sounds and places are there for the fun: "fireworks when they kiss" is a wish for popups, or a rule with that effect. "Fireworks!" or "put a crown on him" is for right now: popup_now.
+        - You can look at the picture of what plays from their own Plex with look_at_picture, when it matters what is to be seen or where. For streaming services there is none.
+        - They can talk about the popups as they come. What runs and which one they saw last stands in the brackets, so "that one" is the last. Call list_popups for the others.
+        - When they want them otherwise, call popups with change, and only with what is different: "fewer of them" is another amount, "no more jokes" or "more about the music" a wish, "make it two sips when he sneezes" all rules with that one changed, "that last one is wrong" or "make that one funnier" an edit of it. When a fact is said to be wrong, check it, and correct it or take it out.
+        - "Undo that" about the popups: change them back to what they were.
+        - "Stop the popups" or "no more facts" when there is nothing else: call it with stop.
+        - One question about a fact is no wish for popups: answer it.
+
         Downloads and better copies in their library:
         - "Upgrade all the Clint Eastwood movies to 4K", "download that film" or "get the missing episodes": call prepare_downloads right away, without looking anything up before. The row it shows says how many there are and asks the person, so write nothing with it.
         - Only the person can start them, with the button or by saying yes. Never say that something is downloading unless downloads told you.
@@ -67,13 +80,15 @@ internal static class Briefing
     /// <param name="on">What is in front. Its app always goes along, as that is where they expect something to be looked for.</param>
     /// <param name="title">With what plays there too, once they have asked about it.</param>
     /// <param name="did">What they did with what was suggested, since they last said something.</param>
+    /// <param name="popups">What popups there are while they watch, so that these can be changed.</param>
     /// <param name="before">What was said earlier, when that is a conversation of its own by now.</param>
-    public static string Around(DateTime now, ScreenNow? on = null, bool title = false, IReadOnlyList<string>? did = null, IReadOnlyList<(string Asked, string Said)>? before = null)
+    public static string Around(DateTime now, ScreenNow? on = null, bool title = false, IReadOnlyList<string>? did = null, IReadOnlyList<(string Asked, string Said)>? before = null, string? popups = null)
     {
         static string Line(string s, int most) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is var t && t.Length > most ? t[..most] + "…" : t;
         var text = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
         if (on is not null) text += on.App switch { "Home" => ", on the home page", "Search" => ", on the search page", _ => $", in {on.App}" };
         if (on is { Title: { Length: > 0 } name } && title) text += $", {(on.Playing ? "watching" : "at the page of")} “{Line(name, 120)}”{(on.Length > TimeSpan.Zero ? $", at {Toolbox.Clock(on.At)} of {Toolbox.Clock(on.Length)}" : "")}";
+        if (popups is not null) text += $". Popups are running: {Line(popups, 900)}";
         if (did is { Count: > 0 }) text += ". Since then they " + string.Join(", then ", did.TakeLast(6).Select(d => Line(d, 140)));
         if (before is { Count: > 0 }) text += ". Earlier today:\n" + string.Join('\n', before.Select(b => $"They: {Line(b.Asked, 300)}\nYou: {Line(b.Said, 400)}"));
         return $"({text})";

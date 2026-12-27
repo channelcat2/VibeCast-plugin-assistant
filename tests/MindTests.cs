@@ -147,6 +147,31 @@ public class MindTests
     }
 
     [Fact]
+    public async Task PicturesGoAlongAsEachServiceWantsThem()
+    {
+        IReadOnlyList<Picture> one = [new("At 0:01:00", [1, 2, 3])];
+        var gemini = new Gemini("k", "gemini-helium", Brief());
+        gemini.Hear("words", one);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"type":"text","text":"At 0:01:00"},{"type":"image","data":"AQID","mime_type":"image/jpeg"},{"type":"text","text":"words"}]"""), gemini.Items[0]["content"]));
+        var gpt = new Responses(new("ChatGPT", "http://127.0.0.1:1", _ => Task.FromResult("k")), "gpt-6.3-astra", Brief());
+        gpt.Hear("words", one);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"type":"input_text","text":"At 0:01:00"},{"type":"input_image","image_url":"data:image/jpeg;base64,AQID"},{"type":"input_text","text":"words"}]"""), gpt.Items[0]["content"]));
+        // Those of a tool come after its result.
+        gpt.Hear([Found with { Pictures = one }]);
+        Assert.Equal("user", gpt.Items[^1].Text("role"));
+        using var server = new Server(Server.Stream(ClaudeTurn), Server.Stream(ClaudeTurn));
+        var claude = new Claude("k", "claude-opus-5-6", Brief(false), server.Address);
+        claude.Hear("words", one);
+        await All(claude);
+        var sent = server.Asked[0].Body!["messages"]![0]!["content"]!.AsArray();
+        Assert.Equal(["text", "image", "text"], sent.Select(c => c!["type"]!.GetValue<string>()));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"type":"base64","data":"AQID","media_type":"image/jpeg"}"""), sent[1]!["source"]));
+        claude.Hear([Found with { Pictures = one }]);
+        await All(claude);
+        Assert.Equal(["tool_result", "text", "image"], server.Asked[1].Body!["messages"]!.AsArray()[^1]!["content"]!.AsArray().Select(c => c!["type"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public void AnAnswerThatWasStoppedIsForgotten()
     {
         var mind = new Gemini("k", "gemini-helium", Brief());

@@ -21,7 +21,12 @@ public sealed record Result(string Id, string Name, string Text, bool Wrong = fa
     public IReadOnlyList<string> Lost { get; init; } = [];
     /// <summary>The person sees all there is to say about it, so nothing has to follow.</summary>
     public bool Ends { get; init; }
+    /// <summary>What goes along with the words, only to a mind that <see cref="IMind.Sees"/>.</summary>
+    public IReadOnlyList<Picture> Pictures { get; init; } = [];
 }
+
+/// <summary>A picture of a film, as a JPEG file, with the time it is from.</summary>
+public sealed record Picture(string Label, byte[] Jpeg);
 
 /// <summary>Something that goes wrong in a way the person can do something about, in words for the screen.</summary>
 public class Trouble(string say, bool settings = false) : Exception(say)
@@ -49,6 +54,10 @@ public interface IMind
     /// <param name="sound">What was said, as a WAV file, for one that takes it. The words then say what this PC understood of it.</param>
     void Hear(string words, byte[]? sound = null);
     void Hear(IReadOnlyList<Result> results);
+    /// <summary>It can be sent pictures.</summary>
+    bool Sees => false;
+    /// <summary>The same as a question in words, with pictures. One that can't see them hears only the words.</summary>
+    void Hear(string words, IReadOnlyList<Picture> pictures) => Hear(words);
     /// <summary>Asks once. What it wants is done by whoever asks, who then lets it hear the results and asks again.</summary>
     IAsyncEnumerable<Bit> Answer(CancellationToken ct);
     /// <summary>The service cut its turn in the middle, and goes on when it is asked again with nothing new.</summary>

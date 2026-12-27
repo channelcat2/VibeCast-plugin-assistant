@@ -58,11 +58,11 @@ internal static class Suggester
 
     /// <summary>One question, and the whole answer.</summary>
     /// <exception cref="Trouble">It can't answer now.</exception>
-    public static async Task<string> Answer(IMind mind, string ask, CancellationToken ct)
+    public static async Task<string> Answer(IMind mind, string ask, CancellationToken ct, IReadOnlyList<Picture>? pictures = null)
     {
         try
         {
-            mind.Hear(ask);
+            if (pictures is { Count: > 0 } && mind.Sees) mind.Hear(ask, pictures); else mind.Hear(ask);
             var text = new StringBuilder();
             for (var turn = 0; turn < 3; turn++)
             {

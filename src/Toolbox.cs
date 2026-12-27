@@ -16,7 +16,7 @@ internal sealed record Shelf(string Title, IReadOnlyList<(Pick Pick, string Why)
 }
 
 /// <summary>What it may see of the person. Each is a switch of theirs.</summary>
-internal readonly record struct Sight(bool History, bool Screen);
+internal readonly record struct Sight(bool History, bool Screen, bool Pictures = false);
 
 /// <summary>
 /// Everything the assistant can do in VibeCast: look things up, show them, open one, use the player of what is on, and put downloads in front of the person, who alone can start them. It can't buy, delete, change a setting or write to anybody,
@@ -40,7 +40,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     /// <summary>Opens something, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<Pick, string, Place?, Task<string?>>? Act { get; set; }
 
-    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Undo = "never_mind", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app";
+    public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Undo = "never_mind", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app", Pops = "popups", PopList = "list_popups", PopNow = "popup_now", See = "look_at_picture";
     /// <summary>Opens the search of an app, by its name for VibeCast, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<string, string, Task<string?>>? Seek { get; set; }
     /// <summary>What they said, as far as it is known here.</summary>
@@ -51,6 +51,14 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public Func<Place, bool, Task<string?>>? Move { get; set; }
     /// <summary>Something about the player was changed, which they want to see.</summary>
     public event Action? Changed;
+    /// <summary>Begins popups over what they watch, or ends them with null. Says what is wrong, or null.</summary>
+    public Func<PopupWish?, Task<string?>>? Pop { get; set; }
+    /// <summary>Shows one popup now. Says what is wrong, or null.</summary>
+    public Func<Popup, Task<string?>>? Put { get; set; }
+    /// <summary>Whoever answers can be sent pictures.</summary>
+    public bool Sees { get; set; }
+    /// <summary>What popups there are now. Null without any.</summary>
+    public Func<Popping?>? Popups { get; set; }
     /// <summary>They have asked about what is on in this conversation, and allowed that.</summary>
     public bool Looked { get; private set; }
     private TimeSpan? _before; // Where it was before it went somewhere.
@@ -100,6 +108,48 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
             new(Go, "Goes to a place in what is on and lets it play from there. Only when they ask to go, skip or be shown something. This ends your turn.",
                 Shape(["say"], ("say", A("string", "One short sentence that is shown before it plays on, such as the answer to their question. No spoilers.")), ("at", A("string", "The time as h:mm:ss, a few seconds before the scene begins.")),
                     ("by_seconds", A("integer", "Instead of at: so many seconds on from here, or back when it is negative.")), ("back", A("boolean", "Instead of at: to where they were before you went somewhere.")), Sure(), Others())),
+            new(Pops, "Puts small popups over what they watch, each at its moment, for as long as it plays: a drinking game or another game with rules, facts about how it was made or who that is, what is different from the book or from another version, a mix of facts and jokes, or a running tally of something. Use it whenever they want something to appear while they watch. "
+                + "You only say what they want: the popups themselves are written while it plays, from the subtitles and the internet, so don't look anything up for them and don't write them. It begins with what is on, or with the next one they start. This ends your turn unless next is true. With change it revises the ones that are running.",
+                Shape([], ("stop", A("boolean", "Instead of all others: ends the popups that are running.")), ("about", One("What they are about.", ["game", "facts", "differences", "mixed", "tally"])), ("change", A("boolean", "true to revise the running popups instead of beginning new ones. Give only what is different: wish says in full what they want otherwise and is added to what they wanted before, rules are then all rules there are to be, and edits change single ones. What was shown stays, and what is still to come is written anew when more than single ones change.")),
+                    ("edits", new JsonObject
+                    {
+                        ["type"] = "array", ["description"] = "With change: single popups that are to be other ones, by the id from list_popups or from the brackets. One they have seen is shown again as it is then.", ["items"] = new JsonObject
+                        {
+                            ["type"] = "object", ["properties"] = new JsonObject { ["id"] = A("integer", ""), ["remove"] = A("boolean", "Takes it out."), ["emoji"] = A("string", ""), ["title"] = A("string", "Two to four words."), ["text"] = A("string", "At most 22 words."), ["other"] = A("string", "How it is in the other version."), ["at"] = A("string", "Another time, as h:mm:ss.") }, ["required"] = new JsonArray("id"),
+                        },
+                    }),
+                    ("title", A("string", "Two to four words for it, such as Drinking game.")), ("wish", A("string", "All they want, in the language they speak, with what matters to whoever writes the popups. For differences name both versions exactly, such as the series of 2026 and the film of 2001.")),
+                    ("rules", new JsonObject
+                    {
+                        ["type"] = "array", ["description"] = "For a game: 3 to 6 rules that fit this very title and come true now and then, not all the time. Give their own rules if they said some.", ["items"] = new JsonObject
+                        {
+                            ["type"] = "object", ["properties"] = new JsonObject
+                            {
+                                ["when"] = A("string", "What has to happen, at most 7 words."), ["do"] = A("string", "What everybody does then, at most 4 words. For a drinking game a sip, or two for something rare, never a whole glass."), ["emoji"] = A("string", "One that fits."), ["effect"] = One("Only for a rule that is rare and special: what happens on the screen with it.", [.. PopupEffects.All.Keys]), ["sound"] = One("What is heard with it. A short one that fits, or leave it out.", [.. PopupSounds.All.Keys]), ["count"] = A("string", "The name of one of the counts that it moves on, such as Sips."), ["by"] = A("integer", "By how many. 1 if left out."),
+                                ["words"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "Only when it comes true by something being said: the words or names, in the language of the subtitles. These are heard at once and never missed, so have at least two rules with words." },
+                            }, ["required"] = new JsonArray("when", "do", "emoji"),
+                        },
+                    }),
+                    ("counts", new JsonObject
+                    {
+                        ["type"] = "array", ["description"] = "Up to 4 things that are counted on the screen all the time, each with its number at the top right. With a drinking game one for the sips is fun. With change, all counts there are to be: one with the same name goes on from where it is.", ["items"] = new JsonObject
+                        {
+                            ["type"] = "object", ["properties"] = new JsonObject
+                            {
+                                ["name"] = A("string", "One or two words, such as Sips or Explosions."), ["emoji"] = A("string", "One that fits."), ["what"] = A("string", "What counts, for whoever watches out for it. Leave it out when only words or rules move it on."),
+                                ["words"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "When it counts how often something is said: the words, in the language of the subtitles. These are never missed." },
+                                ["goal"] = A("integer", "Each time it gets to so many there is confetti and a fanfare."), ["start"] = A("integer", "Where it begins, if not at 0."),
+                            }, ["required"] = new JsonArray("name", "emoji"),
+                        },
+                    }),
+                    ("amount", One("some unless they want fewer or more.", ["few", "some", "many"])), ("here", A("string", "For differences: what this version is called over a sentence, such as In the series.")), ("there", A("string", "For differences: the same for the other version, such as In the film.")),
+                    ("next", A("boolean", "true when it is for something that isn't on yet and that you open now. Call this first, and then open in the same turn.")), ("say", A("string", "One short sentence that is shown before it goes on, such as what the game is. Not the rules, for these are shown.")))),
+            new(PopList, "The popups that are running: what they are about, the rules, those that were shown and those that are still to come, each with its id. Use it when they ask about one of them, such as what the last one said or whether it is right, and before you change single ones whose id you don't have.", Shape([])),
+            new(PopNow, "Shows one popup, effect or sound right now over what they watch, or moves a running count on, such as \"fireworks!\", \"that was a fifth sip\" or \"put a crown on him\". For a place on somebody or something, call look_at_picture first. This ends your turn.",
+                Shape([], ("emoji", A("string", "One emoji.")), ("title", A("string", "Two to four words, or nothing.")), ("text", A("string", "At most 22 words, or nothing for only an emoji, effect or sound.")), ("effect", One("Such as: " + string.Join("; ", PopupEffects.All.Select(e => $"{e.Key}: {e.Value}")), [.. PopupEffects.All.Keys])), ("sound", One("One that fits.", [.. PopupSounds.All.Keys])),
+                    ("x", A("number", "Where on the picture, from 0 at the left to 1 at the right.")), ("y", A("number", "From 0 at the top to 1 at the bottom.")), ("count", A("string", "The name of a running count to move on.")), ("by", A("integer", "By how many, or down when it is negative.")), ("say", A("string", "One short sentence, only if there is something to say.")))),
+            new(See, "Shows you the picture of what plays, at this moment or at another time: who is there, what is written somewhere, what something looks like, or where something is. Works only for films, series and videos of their own Plex. When they ask who somebody is, call on_screen for the cast too.",
+                Shape([], ("at", A("string", "Another time than now, as h:mm:ss. Never later than where they are, unless they ask for it.")))),
             new(Library, "Lists films or series of the person's own library, with the quality and size of the best copy of each film. For questions such as \"which of my films aren't in 4K\" or \"what do I have with Tom Hanks\". To upgrade or download something, call prepare_downloads right away instead.",
                 Shape([], ("person", A("string", "Full name of somebody who plays in it or directed it.")), ("genre", One("One genre.", genres)), ("from_year", A("integer", "")), ("to_year", A("integer", "")), ("series", A("boolean", "Series instead of films.")), ("below_4k", A("boolean", "Only films they don't have in 4K.")))),
             new(Prepare, "Gets downloads ready: better copies of what is in their library, new films and series, or missing episodes. It looks up what can be had for each title and shows them with a button. Nothing starts until the person presses that; you can't start it, so never say that it has started. "
@@ -140,7 +190,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
         Find => w.Input.Text("words") is { Length: > 0 } words ? $"Looking for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Looking",
         Videos => w.Input.Text("words") is { Length: > 0 } words ? $"Searching YouTube for “{(words.Length > 50 ? words[..50] + "…" : words)}”" : "Searching YouTube",
         Suggest => "Finding what fits", Seen or Started => "Looking at what you've watched", Screen => "Looking at what's on", Show => "Putting it together", Open => Begins(w.Input) is null ? "Opening it" : "Finding that part",
-        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Undo => "All right", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", Hunt => w.Input.Text("app") is { } app && Nearby.Id(app) is not null ? $"Searching {app}" : "Searching", _ => "Working on it",
+        Player => "Checking the player", Choose => "Changing it", Scenes => "Looking for the scene", Go => "Going there", Undo => "All right", Library => "Looking through your library", Prepare => "Checking what can be downloaded", Coming => "Looking at the downloads", PopList => "Looking at the popups", PopNow => "All right", See => "Looking at the picture", Pops => w.Input.Flag("stop") == true ? "Ending the popups" : w.Input.Flag("change") == true ? "Changing the popups" : "Getting the popups ready", Hunt => w.Input.Text("app") is { } app && Nearby.Id(app) is not null ? $"Searching {app}" : "Searching", _ => "Working on it",
     };
 
     /// <summary>What was said, one line after the other with its time. Never more than was asked for, and of a very long film without some of its middle.</summary>
@@ -290,7 +340,12 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     return Say(past.Count > 0 ? List(past) : "Nothing like that is in the history. It holds what VibeCast knows: Netflix and Crunchyroll tell theirs when they are opened in VibeCast, and of other apps only what was watched in VibeCast is known.");
                     string? Line(string name) => o.Text(name)?.Trim() is { Length: > 0 and < 100 } text ? text : null;
                     int? Days(string name) => o.Number(name) is { } n and >= 0 and < 40000 ? (int)n : null;
-                case Screen or Player or Scenes when !sight().Screen:
+                case Pops when w.Input.Flag("stop") == true:
+                    if (Pop is null) return No("Not possible now.");
+                    if (await Pop(null) is { } none) return No(none);
+                    Changed?.Invoke();
+                    return Say("They are over.");
+                case Screen or Player or Scenes or Pops or PopList or PopNow or See when !sight().Screen:
                     Refused?.Invoke("screen");
                     return Say("They have not allowed you to see what is on the screen. Say that you can't see it, and ask for the title if you need it. A button to allow it is shown to them.");
                 case Player:
@@ -321,6 +376,51 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         ["note"] = script.Count == 0 ? "It has no subtitles that can be read. Go by the chapters, or by what you know of it, and say that the place is a guess."
                             : scene.Length == 0 ? "Nobody says that. Read everything without words, and look for its sounds, for what is said around it and for where nobody speaks." : whole ? "Whatever comes after they_are_at is new to them." : "Only the lines that were on the screen so far, or a part of them. What isn't here may still be in it.",
                     }.ToJsonString(Plain));
+                case See:
+                    if (!Sees) return No("You can't be sent pictures here. Go by on_screen, and say that you can't see it.");
+                    if (!guide.HasFrames) return No("There is no picture of this. Only what plays from their own Plex has one, for the picture of streaming services is protected. Go by on_screen.");
+                    if (!sight().Pictures) { Refused?.Invoke("pictures"); return Say("They have not allowed you to see pictures of their films. Say so in one sentence. A button to allow it is shown to them."); }
+                    Looked = true;
+                    var place1 = await guide.Now();
+                    if (await guide.Frames([Time(o.Text("at")) ?? place1.At], true, ct) is not { Count: > 0 } frames && (frames = await guide.Frames([Time(o.Text("at")) ?? place1.At], false, ct)).Count == 0) return No("There was no picture to be had right now.");
+                    return Say($"The picture at {Clock(frames[0].At)} of “{place1.Title}” is attached. Places in it go from 0 at the left and at the top to 1 at the right and at the bottom.") with { Pictures = [new($"At {Clock(frames[0].At)}", frames[0].Jpeg)] };
+                case PopNow:
+                    var counts = o.Text("count") is { Length: > 0 };
+                    var bare = string.IsNullOrWhiteSpace(o.Text("text"));
+                    var one1 = new Popup(TimeSpan.Zero, counts && bare && o.Text("effect") is null ? PopupKind.Count : !bare ? PopupKind.Fact : o.Text("emoji") is { Length: > 0 } && o.Text("effect") is null ? PopupKind.Moment : PopupKind.Effect, o.Text("emoji") ?? "", o.Text("text") ?? "")
+                    {
+                        Title = o.Text("title") ?? "", Effect = o.Text("effect") ?? "", Sound = o.Text("sound") ?? "", X = o.Number("x"), Y = o.Number("y"), Tally = o.Text("count") ?? "", By = (int)Math.Clamp(o.Number("by") ?? 1, -99, 99),
+                    };
+                    if (one1.Fitting() is null) return No("It needs a text, an emoji, an effect, a sound or a count.");
+                    if (Put is null) return No("Not possible now.");
+                    if (await Put(one1) is { } wrong1) return No(wrong1);
+                    if (o.Text("say")?.Trim() is { Length: > 0 } with1) Says?.Invoke(with1);
+                    Changed?.Invoke();
+                    return Say("It shows as they watch on.") with { Ends = true };
+                case PopList:
+                    Looked = true;
+                    return Say(Popups?.Invoke() is { } running ? running.Tell() : "There are no popups running.");
+                case Pops when o.Flag("change") == true:
+                    if (Popups?.Invoke() is not { } now1) return No("There are no popups running. Begin new ones without change.");
+                    List<PopupEdit> edits = [.. (o["edits"] as JsonArray ?? []).OfType<JsonObject>().Take(40).Select(e => new PopupEdit((int)Math.Clamp(e.Number("id") ?? 0, 0, 100_000), e.Flag("remove") == true, e))];
+                    var changed = PopupWish.Read(o, now1.Wish)!;
+                    if (changed.Topic == PopupTopic.Game && changed.Rules.Count == 0) return No("A game needs rules.");
+                    var fit = now1.Change(changed, edits);
+                    if (fit == 0 && edits.Count > 0) return No("None of these ids is there. Get them with list_popups.");
+                    if (o.Text("say")?.Trim() is { Length: > 0 } revised) Says?.Invoke(revised);
+                    Changed?.Invoke();
+                    return Say($"Done.{(edits.Count > 0 ? $" {fit} of {edits.Count} single ones were changed." : "")} It shows as they watch on.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
+                case Pops:
+                    if (PopupWish.Read(o) is not { } popups) return No("about has to be game, facts, differences, mixed or tally. A game needs rules, and a tally needs counts.");
+                    if (Pop is null) return No("Not possible now.");
+                    Looked = true;
+                    var plays = (await guide.Now()).Playing;
+                    if (await Pop(popups) is { } bad) return No(bad);
+                    if (o.Text("say")?.Trim() is { Length: > 0 } intro) Says?.Invoke(intro);
+                    if (popups.Next) return Say("They begin with what is started next. Call open now.");
+                    if (!plays) return Say("Nothing plays yet. They begin with the next film, episode or video that is started. Tell them so in one sentence" + (o.Text("say") is null ? "." : ", if you haven't."));
+                    Changed?.Invoke();
+                    return Say("They begin as soon as it plays on, and the rules of a game are shown first.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
                 case Undo:
                     TakenBack?.Invoke();
                     return Say("Nothing was done, and they were told so.") with { Ends = true };

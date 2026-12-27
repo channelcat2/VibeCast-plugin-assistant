@@ -78,9 +78,43 @@ internal sealed class FakeGuide : IGuide
     public AheadScript? Reads { get; set; }
     public Task<AheadScript?> Ahead(Pick pick, CancellationToken ct = default) { Asked.Add($"ahead {pick.Id}"); return Task.FromResult(Reads); }
     public Task<string?> Play(Pick pick, TimeSpan? at, Task? ready = null) { Asked.Add($"play {pick.Id} {at}"); return Task.FromResult<string?>(null); }
+    public List<FakePopups> Popped { get; } = [];
+    public bool HasFrames { get; set; }
+    public List<(bool Sharp, IReadOnlyList<TimeSpan> At)> Framed { get; } = [];
+    public Task<IReadOnlyList<FilmFrame>> Frames(IReadOnlyList<TimeSpan> at, bool sharp, CancellationToken ct = default) { Framed.Add((sharp, at)); return Task.FromResult<IReadOnlyList<FilmFrame>>([.. at.Select(t => new FilmFrame(t, [1, 2, 3]))]); }
+    public Task<IPopups?> Popups(string name)
+    {
+        if (Idle) return Task.FromResult<IPopups?>(null);
+        foreach (var p in Popped) p.End();
+        Popped.Add(new(name));
+        return Task.FromResult<IPopups?>(Popped[^1]);
+    }
     public Task<string?> Queue(Pick pick) => Task.FromResult<string?>(null);
     public Task<string?> Search(string words, string? app) => Task.FromResult<string?>(null);
     public Task<string?> Search(string words) => Task.FromResult<string?>(null);
+}
+
+internal sealed class FakePopups(string name) : IPopups
+{
+    public string Name => name;
+    public bool Open { get; private set; } = true;
+    public bool Paused { get; set; }
+    public TimeSpan? At { get; set; } = TimeSpan.FromMinutes(5);
+    public int Left => All.Count;
+    public List<Popup> All { get; } = [];
+    public Popup? Last { get; set; }
+    IReadOnlyList<(Popup Popup, bool Shown)> IPopups.All => [.. All.Select(p => (p, p.At <= At))];
+    public int Remove(Func<Popup, bool> which) => All.RemoveAll(p => which(p));
+    public List<Popup> Shown { get; } = [];
+    public void Add(IEnumerable<Popup> popups) => All.AddRange(popups);
+    public void Show(Popup popup) { Shown.Add(popup); Last = popup; }
+    public IReadOnlyList<PopupTally> Tallies { get; private set; } = [];
+    public void Counts(IReadOnlyList<PopupTally> tallies) => Tallies = tallies;
+    public bool Quiet { get; set; }
+    public Dictionary<string, int> Counted { get; } = [];
+    public int Total(string tally) => Counted.GetValueOrDefault(tally);
+    public void Count(string tally, int by) => Counted[tally] = Total(tally) + by;
+    public void End() => Open = false;
 }
 
 /// <summary>Does what a test wrote down, one list for each time it is asked.</summary>

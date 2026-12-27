@@ -32,6 +32,24 @@ def plan(words, results):
         return [("say", "name | Trash and treasure\n" + ("group | Terrible videos | 90 | common | uncommon\n" if parts else "") + "video | worst music video ever | best | any\nvideo | terrible local commercials | best | any\n" + ("group | Acclaimed shorts | 10 | epic | legendary\nvideo | oscar winning short film | best | any\n" if parts else ""))]
     if "they want a pack of this" in w:
         return [("say", "name | Heists of the nineties\nfilm | Heat | 1995 | two men who can't stop\nfilm | Ronin | 1998 | the best car chases\nfilm | Jackie Brown | 1997 | everybody fools everybody\nfilm | The Usual Suspects | 1995 | who is it\nfilm | Out of Sight | 1998 | a thief and a marshal\nfilm | Entrapment | 1999 | lasers\nvideo | bank heist scene | best | short\n")]
+    if re.match(r"1 \| ", words): return [("say", "\n".join(f"{i + 1} | 0.7 0.4" for i in range(len(words.splitlines()))))] # Places in pictures.
+    if "write popups from" in w:
+        # One of each kind on the lines that are there, which is much denser than a real one.
+        lines = re.findall(r"^(\d+:\d\d:\d\d) (.+)$", words.split("The subtitles:")[1], re.M) if "The subtitles:" in words else []
+        kinds = ["rule | 1 | it happened again"] * ("a game to play" in w) + ["fact | 🎬 | Did you know | This scene was shot in a single night, in the rain."] * ("facts" in w) + ["difference | 🔀 | A quiet door | He opens the door himself | She holds it shut"] * ("another version" in w) + ["fact | 🌙 | Look there | That moon is a painting. | effect: circle | at: the moon"] + ["count | 1 | 2"] * ("what is counted" in w and "1. bells: (heard)" not in w)
+        return [("say", "\n".join(f"{t} | {kinds[i % len(kinds)]}" for i, (t, _) in enumerate(lines)) or "none")]
+    if "what they want:" in w: return [("say", "? | It was shot in a single night.")] # What is looked up for popups.
+    if "fireworks" in w: return [("call", "popup_now", {"effect": "fireworks", "sound": "fanfare", "emoji": "🎆"})] if not results else [("say", results[-1][:200])]
+    if "in the picture" in w: return [("call", "look_at_picture", {})] if not results else [("say", "It says: " + results[-1][:200])]
+    if "only facts" in w or "make them rarer" in w:
+        return [("call", "popups", {"change": True, **({"amount": "few"} if "rarer" in w else {"about": "facts", "wish": "Only facts about the music", "amount": "many"}), "say": "Changed."})] if not results else [("say", results[-1][:200])]
+    if "tally" in w: return [("call", "popups", {"about": "tally", "title": "Tally", "wish": "Count the bells", "counts": [{"name": "Bells", "emoji": "🔔", "words": ["bell", "subtitle"], "goal": 5}], "say": "I'm counting."})] if not results else [("say", results[-1][:200])]
+    if "drinking game" in w:
+        rules = [{"when": "Somebody says a number", "do": "Take a sip", "emoji": "🍺", "words": ["1", "2", "3", "10", "one", "two", "subtitle"], "count": "Sips", "effect": "confetti", "sound": "gulp"}, {"when": "Somebody walks out", "do": "Take two sips", "emoji": "🚪"}, {"when": "The music swells", "do": "Clink glasses", "emoji": "🥂"}]
+        return [("call", "popups", {"about": "game", "title": "Drinking game", "counts": [{"name": "Sips", "emoji": "🍺", "goal": 5}], "wish": "A drinking game", "amount": "many", "rules": rules, "say": "Glasses ready? The rules come up first."})] if not results else [("say", results[-1][:200])]
+    if "different from" in w or "facts while" in w:
+        return [("call", "popups", {"about": "differences" if "different" in w else "facts", "title": "Series and film", "wish": w.splitlines()[-1], "amount": "many", "here": "In the series", "there": "In the film", "say": "All right, I'll point it out as you watch."})] if not results else [("say", results[-1][:200])]
+    if "stop the popups" in w: return [("call", "popups", {"stop": True})] if not results else [("say", "Done, no more popups.")]
     if "looked it up as a title" in w: return [("say", "The first one is it, and it's in your library.")]
     if "in twitch)" in w or "in twitch," in w:
         return [("call", "search_app", {"app": "Twitch", "words": w.splitlines()[-1] if "\n" in w else w, "asked": False})] if not results else [("say", results[0][:200])]
@@ -116,7 +134,7 @@ class Standin(BaseHTTPRequestHandler):
         s = (f"event: {event}\n" if event else "") + f"data: {json.dumps(o)}\n\n"
         self.wfile.write(s.encode()); self.wfile.flush()
     def pieces(self, text):
-        for p in re.findall(r"\S+\s*", text): time.sleep(0.035); yield p
+        for p in re.findall(r"\S+\s*", text): time.sleep(0.035 if len(text) < 400 else 0.004); yield p
 
     def videos(self, query):
         """In place of YouTube (VIBECAST_YOUTUBE), with the noise that a real search has."""
@@ -163,6 +181,7 @@ class Standin(BaseHTTPRequestHandler):
             if m["role"] != "user": continue
             c = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
             for x in c:
+                if x["type"] == "text" and c[c.index(x) + 1:c.index(x) + 2] != [] and c[c.index(x) + 1]["type"] == "image": continue # What a picture is of.
                 if x["type"] == "text": words, results = x["text"], []
                 elif x["type"] == "tool_result": results.append(x["content"] if isinstance(x["content"], str) else "".join(t.get("text", "") for t in x["content"]))
         return words, results

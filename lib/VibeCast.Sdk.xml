@@ -1285,6 +1285,57 @@
         <member name="P:VibeCast.PlayerInfo.Facts">
             <summary>What its page of details says, such as "Picture" and "3840 × 1600".</summary>
         </member>
+        <member name="T:VibeCast.FilmFrame">
+            <summary>One picture of a film. Since version 46.</summary>
+        </member>
+        <member name="M:VibeCast.FilmFrame.#ctor(System.TimeSpan,System.Byte[])">
+            <summary>One picture of a film. Since version 46.</summary>
+        </member>
+        <member name="T:VibeCast.IPopups">
+            <summary>
+            Popups over one film, series or video, each at its moment. They rest while that isn't in front, and go on when it is again, until they are ended or others
+            begin. Use it on the interface thread. Since version 46.
+            </summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Open">
+            <summary>False once they were ended, or others took their place.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Paused">
+            <summary>None is shown while this is on.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.At">
+            <summary>Where the film is. Null while it isn't in front, or an ad is on.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Left">
+            <summary>So many are still to come.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.All">
+            <summary>All that were added, by their time, and whether each was shown already.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Last">
+            <summary>The one that was shown last, also with <see cref="M:VibeCast.IPopups.Show(VibeCast.Core.Popup)"/>.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Remove(System.Func{VibeCast.Core.Popup,System.Boolean})">
+            <summary>Takes out those that fit, so that they don't come. Says how many that were.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Add(System.Collections.Generic.IEnumerable{VibeCast.Core.Popup})">
+            <summary>More of them, in any order. What lies behind already only comes after somebody goes back.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Counts(System.Collections.Generic.IReadOnlyList{VibeCast.Core.PopupTally})">
+            <summary>What is counted on the screen, up to four. Those that are gone from the list go from the screen.</summary>
+        </member>
+        <member name="P:VibeCast.IPopups.Quiet">
+            <summary>None of their sounds is heard.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Total(System.String)">
+            <summary>What a tally has come to.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Count(System.String,System.Int32)">
+            <summary>Moves a tally on, without a popup.</summary>
+        </member>
+        <member name="M:VibeCast.IPopups.Show(VibeCast.Core.Popup)">
+            <summary>Shows one now, whatever its time is. Lost while something lies over the film.</summary>
+        </member>
         <member name="T:VibeCast.IGuide">
             <summary>
             Finds what there is to watch and play, everywhere VibeCast looks: Plex, the streaming services, videos and the games of other plugins. Opening
@@ -1351,6 +1402,20 @@
         </member>
         <member name="M:VibeCast.IGuide.Choose(System.String,System.String)">
             <summary>Picks one of the <see cref="P:VibeCast.PlayerInfo.Choices"/>, for what is on now. Says what is wrong, or null. Since version 31.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Popups(System.String)">
+            <summary>Begins popups over what is on, in the place of those before. In a party the others see them too. Null when nothing plays. Since version 46.</summary>
+        </member>
+        <member name="M:VibeCast.IGuide.Frames(System.Collections.Generic.IReadOnlyList{System.TimeSpan},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Pictures of the film that is on, as JPEG files, in the order they were asked for and without those that could not be had. Only films, series and videos of Plex
+            have any, for the picture of a service is protected. The person may not want pictures to leave the PC. Since version 46.
+            </summary>
+            <param name="sharp">Taken from the film itself at exactly that time, 640 wide, which takes a second or two for each. Otherwise from the small ones that the Plex server
+            has made, if it has, which are some seconds off.</param>
+        </member>
+        <member name="P:VibeCast.IGuide.HasFrames">
+            <summary>There can be pictures of what is on. Since version 46.</summary>
         </member>
         <member name="M:VibeCast.IGuide.Owned(VibeCast.OwnedWish,System.Threading.CancellationToken)">
             <summary>All films or series of their own library that fit, the newest first. Throws when the library does not answer. Since version 32.</summary>
@@ -1791,6 +1856,12 @@
         <member name="E:VibeCast.MenuList.Pointed">
             <summary>The pointer went to a line.</summary>
         </member>
+        <member name="P:VibeCast.MenuList.Scrolls">
+            <summary>There is more than fits.</summary>
+        </member>
+        <member name="M:VibeCast.MenuList.Wheel(System.Int32,System.Windows.Point)">
+            <summary>The wheel moves the lines under the pointer, and the highlight goes to the one that comes to lie there. In a list that fits it goes from line to line.</summary>
+        </member>
         <member name="P:VibeCast.MenuList.Active">
             <summary>Whether the highlight is here, rather than somewhere else on the page.</summary>
         </member>
@@ -1902,6 +1973,9 @@
         </member>
         <member name="P:VibeCast.OverlayWindow.AppearAfter">
             <summary>How long it waits, in milliseconds, before it fades in the next time it is shown.</summary>
+        </member>
+        <member name="M:VibeCast.OverlayWindow.LetClicksThrough">
+            <summary>The mouse goes through all of it, to what lies under it. Once it has a window.</summary>
         </member>
         <member name="M:VibeCast.OverlayWindow.Raise">
             <summary>In front of the program's other windows, without taking the keyboard.</summary>
@@ -2357,6 +2431,12 @@
         </member>
         <member name="P:VibeCast.Pointer.Place">
             <summary>On the screen, also over a browser or a game, which tell nobody.</summary>
+        </member>
+        <member name="M:VibeCast.Pointer.Turned">
+            <summary>The wheel was turned. What slides under the pointer since then is not what it points at.</summary>
+        </member>
+        <member name="P:VibeCast.Pointer.Chooses">
+            <summary>What is under the pointer may take the highlight. Not after a turn of the wheel, until the mouse has gone further than a hand on the wheel moves it.</summary>
         </member>
         <member name="T:VibeCast.SoundMenu">
             <summary>The menu for the sound modes, for films and for plugins that play sound. Since version 3.</summary>
