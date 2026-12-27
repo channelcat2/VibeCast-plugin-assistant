@@ -9,11 +9,15 @@ internal sealed record Place(TimeSpan? At, IReadOnlyList<string> Words)
     public bool Sure { get; init; }
     /// <summary>What they are told when it wasn't found.</summary>
     public Landed How { get; init; } = Landed.There;
+    /// <summary>Where else it could be, the likeliest first.</summary>
+    public IReadOnlyList<TimeSpan> Others { get; init; } = [];
 }
 
 internal enum Landed
 {
     There,
+    /// <summary>Something there fits, but it may well be another scene.</summary>
+    Unsure,
     /// <summary>The words weren't in it or could not be read, so it went to the time that whoever answers thinks it is at.</summary>
     Near,
     /// <summary>It never began, or they went on to something else.</summary>
@@ -37,52 +41,91 @@ internal static class Landing
     /// <summary>What belongs to one scene is said within this.</summary>
     private static readonly TimeSpan Scene = TimeSpan.FromSeconds(75);
 
-    /// <summary>Where the words fit best. Rare ones say more, and the title of a chapter more than a line. Null when nothing fits well enough.</summary>
-    internal static TimeSpan? Spot(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<(TimeSpan At, string Title)> chapters, Place place)
+    /// <summary>A place where some of the words are.</summary>
+    /// <param name="Words">How many of them are there.</param>
+    /// <param name="Strong">A chapter is called so, or somebody says a whole phrase of it.</param>
+    /// <param name="Sounds">Nobody says any of it: the words are only in descriptions of sounds.</param>
+    internal sealed record Fit(TimeSpan At, double Score, int Words, bool Strong, bool Sounds);
+
+    /// <summary>Where the words fit best. Null when nothing fits well enough.</summary>
+    internal static TimeSpan? Spot(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<(TimeSpan At, string Title)> chapters, Place place) => Rank(lines, chapters, place) is [var best, ..] ? best.At : null;
+
+    /// <summary>The places where the words fit, the best first. Rare ones say more, and the title of a chapter more than a line. Empty when nothing fits well enough.</summary>
+    internal static IReadOnlyList<Fit> Rank(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<(TimeSpan At, string Title)> chapters, Place place)
     {
-        var words = place.Words.Select(Wording.Bare).Where(w => w.Length > 1).Distinct().ToList();
-        if (words.Count == 0) return null;
-        var plain = lines.Select(l => (l.At, Text: Wording.Bare(l.Text))).ToList();
-        var hits = new List<(TimeSpan At, int Word, double Weight, bool Chapter)>();
-        var parts = new List<string>();
+        var words = place.Words.Where(w => Wording.Bare(w).Length > 1).DistinctBy(Wording.Bare).Select(w => new Matching.Sought(w)).ToList();
+        if (words.Count == 0) return [];
+        var plain = lines.Select(l => (l.At, Line: Matching.Of(l.Text), Sound: Matching.IsSound(l.Text))).ToList();
+        var hits = new List<(TimeSpan At, int Word, double Weight, bool Chapter, bool Strong, bool Sound)>();
+        List<(TimeSpan At, bool Sound)> Where(Matching.Sought s) => [.. Enumerable.Range(0, plain.Count).Where(i => s.In(plain[i].Line, i + 1 < plain.Count ? plain[i + 1].Line : null)).Select(i => (plain[i].At, plain[i].Sound))];
+        // Said ten times in one scene it still belongs to that scene. Said in ten of them it tells little.
+        static int Scenes(List<(TimeSpan At, bool)> said)
+        {
+            var (scenes, began) = (0, TimeSpan.MinValue);
+            foreach (var (at, _) in said) if (began == TimeSpan.MinValue || at - began > Scene) (scenes, began) = (scenes + 1, at);
+            return scenes;
+        }
+        var parts = new HashSet<string>(words.Select(w => Wording.Bare(w.Text)));
         for (var w = 0; w < words.Count; w++)
         {
-            var said = new List<TimeSpan>();
-            for (var i = 0; i < plain.Count; i++)
-                // A phrase can go on in the next line.
-                if (plain[i].Text.Contains(words[w], StringComparison.Ordinal) || i + 1 < plain.Count && !plain[i + 1].Text.Contains(words[w], StringComparison.Ordinal) && (plain[i].Text + plain[i + 1].Text).Contains(words[w], StringComparison.Ordinal)) said.Add(plain[i].At);
-            // Said ten times in one scene it still belongs to that scene. Said in ten of them it tells little.
-            var (scenes, began) = (0, TimeSpan.MinValue);
-            foreach (var at in said) if (began == TimeSpan.MinValue || at - began > Scene) (scenes, began) = (scenes + 1, at);
-            foreach (var at in said) hits.Add((at, w, 1 / Math.Sqrt(scenes), false));
-            var titled = chapters.Where(c => Wording.Bare(c.Title).Contains(words[w], StringComparison.Ordinal)).ToList();
-            foreach (var c in titled) hits.Add((c.At, w, 1.5 / Math.Sqrt(titled.Count), true));
+            var said = Where(words[w]);
+            var scenes = Scenes(said);
+            foreach (var (at, sound) in said) hits.Add((at, w, 1 / Math.Sqrt(scenes), false, words[w].Words > 2 && !sound, sound));
+            var titled = chapters.Where(c => words[w].In(Matching.Of(c.Title), null)).ToList();
+            foreach (var c in titled) hits.Add((c.At, w, 1.5 / Math.Sqrt(titled.Count), true, titled.Count == 1, false));
             // Nobody remembers a sentence exactly. Its words count as well when nobody says all of it, though it takes two that are near each other.
             if (said.Count > 0 || titled.Count > 0) continue;
-            foreach (var part in place.Words.Where(p => Wording.Bare(p) == words[w]).SelectMany(p => p.Split((char[])[' ', ',', '.', '!', '?', '-', '"'], StringSplitOptions.RemoveEmptyEntries)).Select(Wording.Bare).Where(p => p.Length > 3 && !Usual.Contains(p)).Distinct())
+            foreach (var part in words[w].Text.Split((char[])[' ', ',', '.', '!', '?', '-', '"'], StringSplitOptions.RemoveEmptyEntries).Select(Wording.Bare).Where(p => p.Length > 3 && !Usual.Contains(p)).Distinct())
             {
-                if (parts.Contains(part) || words.Contains(part)) continue;
-                parts.Add(part);
-                var near = plain.Where(l => l.Text.Contains(part, StringComparison.Ordinal)).Select(l => l.At).ToList();
-                var (apart, last) = (0, TimeSpan.MinValue);
-                foreach (var at in near) if (last == TimeSpan.MinValue || at - last > Scene) (apart, last) = (apart + 1, at);
-                foreach (var at in near) hits.Add((at, words.Count + parts.Count, 0.35 / Math.Sqrt(apart), false));
+                if (!parts.Add(part)) continue;
+                var near = Where(new(part));
+                var apart = Scenes(near);
+                foreach (var (at, sound) in near) hits.Add((at, words.Count + parts.Count, 0.35 / Math.Sqrt(apart), false, false, sound));
             }
         }
-        if (hits.Count == 0) return null;
         hits.Sort((a, b) => a.At.CompareTo(b.At));
-        (double Score, TimeSpan At, bool Chapter) best = (0, default, false);
+        var all = new List<(double Score, int From, Fit Fit)>();
         for (var i = 0; i < hits.Count; i++)
         {
-            var score = hits.Skip(i).TakeWhile(h => h.At - hits[i].At <= Scene).GroupBy(h => h.Word).Sum(g => g.Max(h => h.Weight));
+            var scene = hits.Skip(i).TakeWhile(h => h.At - hits[i].At <= Scene).ToList();
+            var score = scene.GroupBy(h => h.Word).Sum(g => g.Max(h => h.Weight));
             // The time they gave counts as well, for it may be a guess.
-            if (place.At is { } near) score *= Math.Abs((near - hits[i].At).TotalMinutes) is < 3 and var off ? 2.5 - off / 3 : 0.7;
-            if (score > best.Score + 1e-9) best = (score, hits[i].At, hits[i].Chapter);
+            if (place.At is { } near) score *= Off(near, hits[i].At) is < 3 and var off ? 2.5 - off / 3 : 0.7;
+            var start = hits[i].Chapter ? hits[i].At : hits[i].At - Before;
+            all.Add((score, i, new(start > TimeSpan.Zero ? start : TimeSpan.Zero, score, scene.Where(h => h.Word < words.Count).DistinctBy(h => h.Word).Count(), scene.Any(h => h.Strong), scene.All(h => h.Sound))));
         }
-        // One word that is said all the time is no scene.
-        if (best.Score < 0.45) return null;
-        var start = best.Chapter ? best.At : best.At - Before;
-        return start > TimeSpan.Zero ? start : TimeSpan.Zero;
+        var best = new List<Fit>();
+        foreach (var (score, _, fit) in all.OrderByDescending(a => Math.Round(a.Score, 9)).ThenBy(a => a.From))
+        {
+            // One word that is said all the time is no scene.
+            if (score < (best.Count == 0 ? 0.45 : 0.3) || best.Count == 5) break;
+            if (best.All(b => (b.At - fit.At).Duration() > Scene)) best.Add(fit);
+        }
+        return best;
+    }
+    private static double Off(TimeSpan a, TimeSpan b) => Math.Abs((a - b).TotalMinutes);
+
+    /// <summary>
+    /// Whether the first is surely the scene. One of many words can be anywhere, and a sound is heard in many scenes: then it is only a place to try.
+    /// </summary>
+    internal static bool Certain(IReadOnlyList<Fit> fits, Place place)
+    {
+        if (fits is not [var best, ..]) return false;
+        if (fits.Count > 1 && fits[1].Score > 0.8 * best.Score) return false;
+        var (asked, agrees) = (place.Words.Select(Wording.Bare).Where(w => w.Length > 1).Distinct().Count(), place.At is { } near && Off(near, best.At) < 3);
+        if (place.At is not null && !agrees && !best.Strong) return false;
+        return best.Strong || best.Words >= (best.Sounds ? 3 : 2) || best.Words >= 1 && (agrees || asked == best.Words && !best.Sounds);
+    }
+
+    /// <summary>The best place, how sure that is, and where else it could be. Null when none fits.</summary>
+    private static Place? Choose(IReadOnlyList<(TimeSpan At, string Text)> lines, IReadOnlyList<(TimeSpan At, string Title)> chapters, Place place)
+    {
+        var fits = Rank(lines, chapters, place);
+        if (fits.Count == 0) return null;
+        var best = fits[0];
+        List<TimeSpan> others = [.. fits.Skip(1).Select(f => f.At), .. place.Others];
+        if (place.At is { } guess && fits.All(f => Off(f.At, guess) >= 3)) others.Insert(0, guess);
+        return place with { At = best.At, How = Certain(fits, place) ? Landed.There : Landed.Unsure, Others = others };
     }
 
     /// <summary>Words that say nothing about a scene.</summary>
@@ -96,11 +139,10 @@ internal static class Landing
         catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return null; }
         if (script is null) return null;
         // With only some of the lines the words can fit a wrong place, but it is still the best there is.
-        var at = place.Words.Count > 0 ? Spot(script.Lines, script.Chapters, place) : null;
-        var found = at is not null || place.Words.Count == 0;
-        at ??= OfChapter(place.At, script.Chapters, found);
+        var fits = place.Words.Count > 0 ? Choose(script.Lines, script.Chapters, place) : place;
+        var at = fits is not null ? fits.At : OfChapter(place.At, script.Chapters, false);
         if (script.Length > TimeSpan.Zero && at >= script.Length) at = null;
-        return (place with { At = at, Sure = true, How = at is not null ? found ? Landed.There : Landed.Near : script.Lines.Count > 0 || script.Chapters.Count > 0 ? Landed.Lost : Landed.Blind }, script);
+        return ((fits ?? place) with { At = at, Sure = true, How = at is not null ? fits?.How ?? Landed.Near : script.Lines.Count > 0 || script.Chapters.Count > 0 ? Landed.Lost : Landed.Blind }, script);
     }
 
     /// <summary>A guess is seldom right to the second, and a scene often begins with its chapter: then that is where to begin.</summary>
@@ -121,7 +163,8 @@ internal static class Landing
     /// <summary>What they are told when it didn't get there. Null when there is nothing to say.</summary>
     public static string? Why(Landed how) => how switch
     {
-        Landed.Near => "I couldn't look that part up in it, so this is my best guess at where it is.",
+        Landed.Near => "I couldn't look that part up in it, so this is my best guess. Say “wrong scene” if it isn't it.",
+        Landed.Unsure => "I'm not sure this is the right scene. Say “wrong scene” to try another place.",
         Landed.Blind => "This has no subtitles or chapters to find that part by, so it plays from where it began.",
         Landed.Lost => "I couldn't find that part in it, so it plays from where it began.", Landed.Fixed => "This can't be skipped, so it plays as it is.", _ => null,
     };
@@ -129,8 +172,9 @@ internal static class Landing
     /// <param name="before">What was on when it was opened.</param>
     /// <param name="step">Between two looks. Shorter in tests.</param>
     /// <param name="saw">Told how much there was to look in, for the log.</param>
+    /// <param name="found">Told where it went by the words, and where else it could be.</param>
     /// <param name="stands">Told when it stands still for long, as during an ad, which nobody should wait for behind a picture.</param>
-    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null, int? looks = null, Action<string>? saw = null, Action? stands = null)
+    public static async Task<(Landed How, TimeSpan At)> Go(IGuide guide, Pick pick, Place place, string? before, CancellationToken ct, TimeSpan? step = null, int? looks = null, Action<string>? saw = null, Action? stands = null, Action<Place>? found = null)
     {
         var wait = step ?? TimeSpan.FromMilliseconds(500);
         var (began, stood) = (0, 0);
@@ -164,7 +208,7 @@ internal static class Landing
                     var (whole, lines) = await guide.Script(ct);
                     (script, chapters) = (whole && lines.Count > 0, player.Chapters.Count > 0);
                     saw?.Invoke($"{lines.Count} lines{(whole ? "" : ", not whole")}, {player.Chapters.Count} chapters, {now.Length:h\\:mm\\:ss} long");
-                    goal = Spot(whole ? lines : [], player.Chapters, place);
+                    if (Choose(whole ? lines : [], player.Chapters, place) is { } fits) { (goal, there) = (fits.At, fits.How); found?.Invoke(fits); }
                     // Subtitles may take a moment to come.
                     if (goal is null && !script && ++tries < 12) continue;
                 }

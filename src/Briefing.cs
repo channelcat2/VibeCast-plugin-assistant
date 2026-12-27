@@ -28,7 +28,9 @@ internal static class Briefing
 
         Using the player of what is on:
         - "Skip to the part where …", "show me when he …" or "take me back": find the time with scenes, then call go_to. When a question is best answered by seeing it and they want to see it, do the same, and put the short answer into say. For a plain question, answer it and stay where they are.
-        - Begin a few seconds before the scene. When more than one place fits, take the likely one. When you only know roughly where it is, say so.
+        - Begin a few seconds before the scene. When more than one place fits, take the likely one, and give the rest as others. When you aren't certain, set sure to false: they are told, and only have to say "wrong scene" to see the next. Never present a guess as the scene.
+        - A scene in which little is said, such as a fight, a chase or somebody striking a gong, isn't found by what people say. Read everything: subtitles often describe sounds in brackets, by other words than theirs, for a gong can be "metal clanging". Look where nobody speaks for long, and at what is said just before and after, and put it together with what you know of the story. One word that fits is no proof: a doorbell is no bell tower.
+        - When they say that it is the wrong scene, go to another place, never to one they have seen already. When there is none left that makes sense, say so.
         - What scenes tells you of later parts is not theirs to know yet. Go there, but don't say what happens.
         - "Is this 4K?", "it looks bad" or "make it better": call player. If a higher quality can be chosen, choose the highest and say from what to what. If nothing can be chosen, say what it is now and the likely reason in plain words. The same film in their own library with a better quality is worth looking up with find when a service shows it poorly.
         - Change only what they asked for.

@@ -205,3 +205,89 @@ public class LandingTests
         Assert.DoesNotContain(g.Asked, a => a.StartsWith("seek"));
     }
 }
+
+/// <summary>Scenes in which nobody says anything that tells of them.</summary>
+public class QuietSceneTests
+{
+    private static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+    // Somebody strikes metal up in a tower, and much later somebody rings at a door.
+    private static readonly List<(TimeSpan, string)> Quiet =
+    [
+        (S(160), "(CHATTERING CONTINUES)"), (S(238), "(METAL RINGING)"), (S(250), "(LOUD MELODIC CLANGING)"), (S(258), "(RHYTHMIC CLANGING ECHOING)"), (S(269), "(LOUD METALLIC CLANG)"), (S(300), "Good morning."),
+        (S(500), "During the rebellion?"), (S(736), "(DOORBELL CHIMES)"), (S(740), "Coming!"), (S(1205), "(METAL CLANGING)"), (S(1208), "(METAL CLANGING IN DISTANCE)"), (S(1500), "What was that noise?"),
+    ];
+
+    [Theory, InlineData("bell", "(DOORBELL CHIMES)", false), InlineData("ring", "During the rebellion?", false), InlineData("bell", "(BELLS TOLLING)", true), InlineData("chime", "(DOORBELL CHIMES)", true), InlineData("clanging", "a loud clang", true),
+        InlineData("metal", "METALLIC", true), InlineData("glass shatters", "(GLASS SHATTERING)", true), InlineData("bigger boat", "a bigger", false), InlineData("鐘の音", "遠くで鐘の音がする", true), InlineData("Glocke", "Die Glocken läuten", true), InlineData("run", "he's running", true)]
+    public void ItGoesByWholeWords(string word, string line, bool there) => Assert.Equal(there, new Matching.Sought(word).In(Matching.Of(line), null));
+
+    [Fact]
+    public void ADoorbellIsNoBellTower()
+    {
+        Place gong = new(null, ["gong", "bell", "clanging", "metal ringing", "hammer"]);
+        var fits = Landing.Rank(Quiet, [], gong);
+        Assert.Equal(S(233), fits[0].At);
+        Assert.Contains(fits, f => Math.Abs((f.At - S(1200)).TotalSeconds) < 1);
+        // Two sounds are heard in more than one place, so it doesn't claim to know.
+        Assert.False(Landing.Certain(fits, gong));
+        Assert.True(Landing.Certain(Landing.Rank(Quiet, [], gong with { At = S(250) }), gong with { At = S(250) }));
+    }
+
+    [Fact]
+    public void OneOfManyWordsIsNoProof()
+    {
+        Place p = new(null, ["gong", "tower", "hammer", "chime"]);
+        Assert.Equal(S(731), Landing.Spot(Quiet, [], p));
+        Assert.False(Landing.Certain(Landing.Rank(Quiet, [], p), p));
+    }
+
+    private static Task<Result> Run(Toolbox box, string tool, string input) => box.Run(new("1", tool, (JsonObject)JsonNode.Parse(input)!), default);
+
+    [Fact]
+    public async Task WhatIsNotCertainIsReadFirstAndThenSaidToBeAGuess()
+    {
+        var (g, opened) = (new FakeGuide { Idle = true, Reads = new(true, Quiet, [], S(2300)) }, new List<Place?>());
+        var box = new Toolbox(g, () => new(false, true)) { Act = (_, _, place) => { opened.Add(place); return Task.FromResult<string?>(null); } };
+        var first = await Run(box, Toolbox.Open, """{"find":"Film 1","kind":"film","how":"play","asked":true,"scene":["gong","tower","hammer","chime"]}""");
+        Assert.True(first.Wrong);
+        Assert.Empty(opened);
+        Assert.Contains("0:12:11", first.Text);
+        Assert.Contains("METALLIC CLANG", first.Text);
+        Assert.Contains("[no words for 78 s]", first.Text);
+        // The words it gives along don't take it elsewhere again.
+        var second = await Run(box, Toolbox.Open, """{"find":"Film 1","kind":"film","how":"play","asked":true,"at":"0:03:50","scene":["chime"],"sure":false,"others":["0:20:00","0:03:50","x"]}""");
+        Assert.Contains("aren't sure", second.Text);
+        Assert.Equal((S(230), Landed.Unsure), (opened[0]!.At, opened[0]!.How));
+        Assert.Equal([S(1200)], opened[0]!.Others);
+    }
+
+    [Fact]
+    public async Task WithoutTheirYesItGoesToTheBestPlaceAndSaysThatItIsNotSure()
+    {
+        var (g, opened) = (new FakeGuide { Idle = true, Reads = new(true, Quiet, [], S(2300)) }, new List<Place?>());
+        var box = new Toolbox(g, () => default) { Act = (_, _, place) => { opened.Add(place); return Task.FromResult<string?>(null); } };
+        Assert.DoesNotContain("CLANG", (await Run(box, Toolbox.Open, """{"find":"Film 1","kind":"film","how":"play","asked":true,"at":"0:30:00","scene":["gong","bell","clanging","metal ringing","hammer"]}""")).Text);
+        Assert.Equal((S(233), Landed.Unsure), (opened[0]!.At, opened[0]!.How));
+        Assert.Equal([S(1800), S(1200)], opened[0]!.Others);
+        Assert.NotNull(Landing.Why(Landed.Unsure));
+    }
+
+    [Fact]
+    public async Task GoingThereTakesTheOtherPlacesAlong()
+    {
+        var (g, went) = (new FakeGuide { Words = (true, Quiet) }, new List<(Place, bool)>());
+        var box = new Toolbox(g, () => new(false, true)) { Move = (p, scene) => { went.Add((p, scene)); return Task.FromResult<string?>(null); } };
+        Assert.Contains("no words for", (await Run(box, Toolbox.Scenes, "{}")).Text);
+        await Run(box, Toolbox.Go, """{"say":"Here.","at":"0:03:50","sure":false,"others":["0:20:00"]}""");
+        await Run(box, Toolbox.Go, """{"say":"Back.","by_seconds":-10}""");
+        Assert.Equal((Landed.Unsure, true, 1), (went[0].Item1.How, went[0].Item2, went[0].Item1.Others.Count));
+        Assert.False(went[1].Item2);
+    }
+
+    [Theory, InlineData("show me the gong scene", true), InlineData("the gong scene in Andor", true), InlineData("Andor", false)]
+    public void ASceneIsNoName(string heard, bool wish) => Assert.Equal(wish, Wording.IsWish(heard));
+
+    [Theory, InlineData("Wrong scene.", true), InlineData("No, that's not it", true), InlineData("that's the wrong part", true), InlineData("next one", true), InlineData("Try another place", true), InlineData("not that one", true),
+        InlineData("next episode", false), InlineData("the wrong trousers", false), InlineData("wrong scene, I meant the one with the boat", false)]
+    public void TheySayThatItIsWrong(string heard, bool wrong) => Assert.Equal(wrong, Wording.IsElsewhere(heard));
+}

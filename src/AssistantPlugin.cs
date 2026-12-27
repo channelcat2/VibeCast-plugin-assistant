@@ -103,7 +103,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         // The log says why it is left to the search, and never what was said.
         bool Leaves(string why) { _host.Log($"left to the search: {why}"); return false; }
         if (!_settings.Ready) return Leaves(Service is null ? "nobody was chosen to answer" : "it is not signed in, or has no key");
-        if (_page is not null || Wording.Plain(heard).Called) return true;
+        if (_page is not null || Wording.Plain(heard).Called || Trails(heard)) return true;
         if (_settings.ByName) return Leaves("it answers only when called by name");
         return !_settings.NamesSearch || Wording.IsWish(heard, IsTitle) || Leaves("only a name, which is a search in the settings");
     }
@@ -119,6 +119,13 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     internal async void Ask(string words, string note = "", byte[]? sound = null, bool spoken = false)
     {
         Hush();
+        if (Trails(words) && _trail is { } trail)
+        {
+            _trail = null;
+            if (await Next(trail)) return;
+            if (_trail is not null) return; // Something else was found meanwhile.
+            note += $"\n(In “{trail.Title}” they were taken to {string.Join(", ", trail.Been.Select(Toolbox.Clock))}, looking for this: “{trail.Asked}”. None of that is the scene they mean. It is on now. Read all of it with scenes, without words, and go to another place with go_to. If there is none that makes sense, say so in one sentence, and ask what else happens in the scene.)";
+        }
         _landing?.Cancel();
         (_landing, _sought) = (null, false);
         // Their own yes is recognised here. The one who answers could not start anything.
@@ -170,6 +177,39 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         _did.Clear();
         _answer.Clear();
         await talk.Ask(words, around + note, sound);
+    }
+
+    // ---- The wrong scene ----
+
+    /// <summary>Where they were taken in something, and where else the scene could be.</summary>
+    private sealed record Trail(string Title, string Asked, List<TimeSpan> Been, List<TimeSpan> Left) { public DateTime Since { get; init; } = DateTime.UtcNow; }
+    private Trail? _trail;
+
+    private bool Trails(string words) => _trail is { } t && DateTime.UtcNow - t.Since < TimeSpan.FromMinutes(10) && Wording.IsElsewhere(words)
+        // While they look at suggestions, "another one" is about these.
+        && (_page is null || words.Contains("wrong", StringComparison.OrdinalIgnoreCase));
+
+    private void Went(string title, string asked, Place place)
+    {
+        if (place.At is not { } at) return;
+        _trail = new(title, asked, [at], [.. place.Others.Where(o => (o - at).Duration() > TimeSpan.FromSeconds(30))]);
+        _did.Add($"were taken to {Toolbox.Clock(at)} in “{title}”{(place.How is Landed.Near or Landed.Unsure ? ", which was only a guess" : "")}");
+    }
+
+    /// <summary>Goes to the next place it could be, without asking anybody. False when there is none, or something else is on.</summary>
+    private async Task<bool> Next(Trail trail)
+    {
+        if (trail.Left.Count == 0 || await Here() is not { } on || on.Title is null || Wording.Bare(on.Title) != Wording.Bare(trail.Title)) return false;
+        var to = trail.Left[0];
+        if (on.Length > TimeSpan.Zero && to >= on.Length || await _host.Guide.Seek(to, true) is not null) return false;
+        // It plays on from there, so nothing is to go back to what it was.
+        (_resume, _goes) = (null, null);
+        if (_page is not null) _host.ShowOver(null);
+        _trail = new(trail.Title, trail.Asked, [.. trail.Been, to], [.. trail.Left.Skip(1)]);
+        _did.Add($"said it was the wrong scene, and were taken to {Toolbox.Clock(to)}");
+        _host.Log($"the wrong scene: goes to the next place, {trail.Left.Count - 1} left");
+        _host.Tell("Assistant", $"This one is at {Toolbox.Clock(to)}. Say “wrong scene” if it isn't it either.", MenuIcons.About);
+        return true;
     }
 
     private Toolbox? _tools;
@@ -458,9 +498,16 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
     }
 
     /// <summary>Goes there at once, so that the picture is there behind the answer. It plays on when the page closes.</summary>
-    private async Task<string?> Go(TimeSpan at)
+    private async Task<string?> Go(Place place, bool scene)
     {
+        var at = place.At!.Value;
         if (await _host.Guide.Seek(at, false) is { } wrong) return wrong;
+        if (scene && await Here() is { Title: { } title })
+        {
+            Went(title, _asked, place);
+            _host.Log($"goes to a scene: {place.How}, {place.Others.Count} others");
+            if (Landing.Why(place.How) is { } why) _host.Tell("Assistant", why, MenuIcons.About);
+        }
         if (_page is null) return null;
         (_goes, _leaves) = (at, true);
         return null;
@@ -578,8 +625,11 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         var wrong = how != "play" ? await _host.Guide.Open(p) : place is null ? await _host.Guide.Play(p) : await _host.Guide.Play(p, place.At, ready?.Task);
         if (wrong is not null) { ready?.SetResult(); _host.Tell("Assistant", wrong, MenuIcons.About); }
         else if (ready is not null) _ = Land(p, place!, before, asked, sought, ready);
-        else if (place is not null && Landing.Why(place.How) is { } why) _host.Tell("Assistant", why, MenuIcons.About);
-        else if (place?.At is { } at) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”");
+        else if (place is not null)
+        {
+            Went(p.Title, asked, place);
+            if (Landing.Why(place.How) is { } why) _host.Tell("Assistant", why, MenuIcons.About);
+        }
         return wrong;
     }
 
@@ -596,11 +646,11 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
         try
         {
             var saw = "nothing to look in";
-            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token, saw: s => saw = s, stands: () => ready.TrySetResult());
+            var (how, at) = await Landing.Go(_host.Guide, p, place, before, landing.Token, saw: s => saw = s, stands: () => ready.TrySetResult(), found: f => place = f);
             ready.TrySetResult();
             if (_landing != landing) return;
             _host.Log($"a part of what was opened: {how}, {saw}");
-            if (how is Landed.There or Landed.Near) _did.Add($"were taken to {Toolbox.Clock(at)} in “{p.Title}”{(how == Landed.Near ? ", which was only a guess" : "")}");
+            if (how is Landed.There or Landed.Near or Landed.Unsure) Went(p.Title, asked, place with { At = at, How = how });
             // The one who answers can read all of it, when they allow that. Only once for each question.
             if (how == Landed.Lost && _settings.Screen && !sought && _page is null)
             {

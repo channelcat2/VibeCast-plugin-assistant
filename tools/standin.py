@@ -44,6 +44,12 @@ def plan(words, results):
         t, s = w.split("scene of ")[1].split(" that i saw")[0].split(" with ")
         if not results: return [("call", "recently_watched", {"words": t})]
         return [("call", "open", {"id": ids[0][0]["id"], "how": "play", "asked": True, "scene": [s], "at": "0:00:30"})] if len(results) == 1 and ids[0] else [("say", results[-1][:200])]
+    if "none of that is the scene" in w:
+        return [("call", "scenes", {})] if not results else [("call", "go_to", {"say": "Let's try this one.", "at": "0:00:05"})] if len(results) == 1 else [("say", results[-1][:200])]
+    if "quiet scene" in w:
+        # Only one of the words is in it, so it is asked to read all of it, and isn't sure even then.
+        first = {"find": "1408", "kind": "film", "year": 2007, "how": "play", "asked": True, "scene": ["41", "gong", "tower", "hammer"]}
+        return [("call", "open", first)] if not results else [("call", "open", {"id": re.search(r"with id (\S+) and", results[0])[1], "how": "play", "asked": True, "at": "0:00:10", "sure": False, "others": ["0:00:45"]})] if len(results) == 1 else [("say", results[-1][:200])]
     if "part of" in w:
         # "show me the part of salt with 41": the title, then what is said there.
         t, s = w.split("part of")[1].split(" with ")

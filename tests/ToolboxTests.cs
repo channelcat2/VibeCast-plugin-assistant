@@ -176,7 +176,7 @@ public class ToolboxTests
     public async Task ItGoesToAPlaceAndBack()
     {
         var (box, went, says) = (Box(), new List<TimeSpan>(), new List<string>());
-        box.Move = t => { went.Add(t); return Task.FromResult<string?>(null); };
+        box.Move = (p, _) => { went.Add(p.At!.Value); return Task.FromResult<string?>(null); };
         box.Says += says.Add;
         Assert.True((await box.Run(Want("go_to", """{"say":"x","back":true}"""), default)).Wrong);
         Assert.True((await box.Run(Want("go_to", """{"say":"x","at":"soon"}"""), default)).Wrong);

@@ -16,7 +16,7 @@ internal static partial class Wording
     private static partial Regex Begins();
 
     // Words that no title needs, but a wish often has.
-    [GeneratedRegex(@"\b(?:vibes?|mood|recommendations?|suggestions?|like this|to watch|to play|to listen to|for tonight|for the kids|for kids|with the kids|for a date|date night|movie night|game night|kind of|sort of|similar to|reminds me|in the background|cozy|cosy|chill|relaxing|the (?:scene|part|bit|moment) (?:where|when|with)|(?:video|picture|sound|better|higher|best|highest|this) quality|in 4k|(?:my|the) downloads|where i was|feel[- ]good|under (?:an|one|two|\d+) (?:hours?|minutes)|movies? (?:about|with|like|where|from|for)|films? (?:about|with|like|where|from|for)|shows? (?:about|with|like|where|from|for)|series (?:about|with|like|where|from|for)|games? (?:about|with|like|where|from|for))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:vibes?|mood|recommendations?|suggestions?|like this|to watch|to play|to listen to|for tonight|for the kids|for kids|with the kids|for a date|date night|movie night|game night|kind of|sort of|similar to|reminds me|in the background|cozy|cosy|chill|relaxing|the (?:scene|part|bit|moment) (?:where|when|with)|the (?:[\w\'-]+ ){1,4}scene|(?:video|picture|sound|better|higher|best|highest|this) quality|in 4k|(?:my|the) downloads|where i was|feel[- ]good|under (?:an|one|two|\d+) (?:hours?|minutes)|movies? (?:about|with|like|where|from|for)|films? (?:about|with|like|where|from|for)|shows? (?:about|with|like|where|from|for)|series (?:about|with|like|where|from|for)|games? (?:about|with|like|where|from|for))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Within();
 
     /// <summary>The words without the name of the one who is asked. Called says whether there was one.</summary>
@@ -52,6 +52,11 @@ internal static partial class Wording
     private static partial Regex Agrees();
     /// <summary>A yes and nothing more. "Yes but not the last one" is something else.</summary>
     public static bool IsYes(string heard) => Agrees().IsMatch(string.Join(' ', heard.Split([' ', ',', '.', '!'], StringSplitOptions.RemoveEmptyEntries)));
+
+    [GeneratedRegex(@"^(?:no\s+)?(?:(?:that's|thats|that is|that was|this is|it's|its|it is)\s+)?(?:the\s+)?(?:wrong (?:scene|part|place|spot|moment|bit)|not (?:it|the (?:right |correct )?(?:one|scene|part|place|spot|moment|bit))|not (?:this|that) (?:one|scene|part|place|spot|moment|bit)|(?:(?:try|show me|go to|play)\s+)?(?:the\s+)?(?:next|another|a different|the other|other) (?:one|scene|part|place|spot|moment|bit))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Elsewhere();
+    /// <summary>It went to the wrong scene, and they say nothing more than that.</summary>
+    public static bool IsElsewhere(string heard) => Elsewhere().IsMatch(string.Join(' ', heard.Replace('’', '\'').Split([' ', ',', '.', '!', '?'], StringSplitOptions.RemoveEmptyEntries)));
 
     public static string Bare(string title)
     {
