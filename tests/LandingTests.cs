@@ -96,8 +96,7 @@ public class LandingTests
     [Fact]
     public async Task OpenTakesThePartAlong()
     {
-        var g = new FakeGuide { Idle = true };
-        g.Episodes[(5, 14)] = new("e1", PickKind.Episode, "Film 1") { Plays = true };
+        var g = new FakeGuide { Idle = true, Elsewhere = true };
         var opened = new List<string>();
         var box = new Toolbox(g, () => default) { Act = (p, how, place) => { opened.Add($"{how} {p.Id} {place?.At} {string.Join(",", place?.Words ?? [])}"); return Task.FromResult<string?>(null); } };
         Shelf? shown = null;
@@ -105,14 +104,14 @@ public class LandingTests
         async Task<Result> Run(string name, string input) => await box.Run(new("1", name, (JsonObject)JsonNode.Parse(input)!), default);
         var r = await Run("open", """{"find":"Film 1","kind":"film","how":"page","asked":true,"at":"1:02:03","scene":["wilson"," sorry "]}""");
         Assert.False(r.Wrong);
-        Assert.Contains("Once it plays", r.Text); // It only has a page.
+        Assert.Contains("by itself", r.Text);
         await Run("open", """{"find":"Film 2","kind":"film","how":"play","asked":true}""");
-        Assert.Equal(["play film:1 01:02:03 wilson,sorry", "play film:2  "], opened);
+        Assert.Equal(["play plex:1 01:02:03 wilson,sorry", "play plex:1  "], opened);
         await Run("show", """{"title":"Here","picks":[{"find":"Film 1","kind":"film","why":"x","scene":["wilson"]},{"find":"Film 2","kind":"film","why":"y"}]}""");
         Assert.Equal(["film:1"], shown!.Places!.Keys);
         g.Idle = false; // Something plays, and they didn't ask to leave it.
         await Run("open", """{"find":"Film 1","kind":"film","how":"play","asked":false,"at":"0:10"}""");
-        Assert.Equal(S(10), shown!.Places!["film:1"].At);
+        Assert.Equal(S(10), shown!.Places!["plex:1"].At);
         Assert.Equal(2, opened.Count);
     }
 
@@ -124,8 +123,66 @@ public class LandingTests
         var opened = new List<string>();
         var box = new Toolbox(g, () => default) { Act = (p, _, _) => { opened.Add(p.Id); return Task.FromResult<string?>(null); } };
         foreach (var n in new[] { 14, 99 }) await box.Run(new("1", "open", (JsonObject)JsonNode.Parse($$"""{"find":"Film 1","kind":"series","season":5,"episode":{{n}},"how":"play","asked":true,"scene":["desert"]}""")!), default);
-        Assert.Equal(["e1", "film:1"], opened); // Without that episode, the page of the series.
+        Assert.Equal(["e1"], opened); // Without that episode nothing opens, for the page of the series is no scene.
     }
+
+    private const string Wish = "show me the scene in Film 1 where the guy hits the wall and then the water goes all over him";
+    private static (Toolbox Box, List<string> Opened, List<string> Said, List<Shelf> Shown) Asks(FakeGuide g, string asked)
+    {
+        var (opened, said, shown) = (new List<string>(), new List<string>(), new List<Shelf>());
+        var box = new Toolbox(g, () => default) { Asked = () => asked, Act = (p, how, place) => { opened.Add($"{how} {p.Id} {place?.At}"); return Task.FromResult<string?>(null); } };
+        box.Says += said.Add;
+        box.Shows += shown.Add;
+        return (box, opened, said, shown);
+    }
+    private static Task<Result> Call(Toolbox box, string tool, string input) => box.Run(new("1", tool, (JsonObject)JsonNode.Parse(input)!), default);
+
+    [Theory, InlineData("""{"find":"Film 1","kind":"film","how":"page","asked":true}"""), InlineData("""{"find":"Film 1","kind":"film","how":"play","asked":true,"scene":["water"]}"""), InlineData("""{"find":"Film 1","kind":"film","how":"play","asked":false,"at":"1:00:00"}""")]
+    public async Task APageIsNeverTheAnswerToAScene(string input)
+    {
+        var (box, opened, said, shown) = Asks(new FakeGuide { Idle = true }, Wish);
+        for (var i = 0; i < 2; i++) Assert.True((await Call(box, "open", input)).Ends);
+        Assert.Empty(opened);
+        Assert.Contains("couldn't find “Film 1” (2001) in your Plex library", said[0]);
+        Assert.Equal("film:1", shown[0].Picks.Single().Pick.Id);
+    }
+
+    [Fact]
+    public async Task ASceneThatWasLeftOutIsAskedForOnceAndThenItPlays()
+    {
+        var g = new FakeGuide { Idle = false, Elsewhere = true, Reads = Script };
+        var (box, opened, _, shown) = Asks(g, Wish);
+        var first = await Call(box, "open", """{"find":"Film 1","kind":"film","how":"page","asked":false}""");
+        Assert.True(first.Wrong);
+        Assert.Contains("which part", first.Text);
+        await Call(box, "open", """{"find":"Film 1","kind":"film","how":"page","asked":false,"scene":["Wilson"]}""");
+        await Call(box, "open", """{"find":"Film 1","kind":"film","how":"page","asked":false}""");
+        Assert.Equal(["play plex:1 00:10:05", "play plex:1 "], opened);
+        Assert.Empty(shown);
+        // Without such words a page is still a page.
+        (box, opened, _, _) = Asks(new FakeGuide { Idle = true }, "tell me about Film 1");
+        await Call(box, "open", """{"find":"Film 1","kind":"film","how":"page","asked":true}""");
+        Assert.Equal(["page film:1 "], opened);
+    }
+
+    [Fact]
+    public async Task ACardForASceneStartsAndASeriesNeedsItsEpisode()
+    {
+        var (box, _, _, shown) = Asks(new FakeGuide { Idle = true }, Wish);
+        const string card = """{"title":"Here","picks":[{"find":"Film 1","kind":"film","why":"x"}]}""";
+        Assert.True((await Call(box, "show", card)).Wrong);
+        Assert.False((await Call(box, "show", card)).Wrong);
+        Assert.True(shown.Single().Starts);
+        var g = new FakeGuide { Idle = true, Series = true, Own = true };
+        (box, var opened, var said, _) = Asks(g, "find me the gong scene in Film 1");
+        Assert.Contains("season, episode", (await Call(box, "open", """{"find":"Film 1","kind":"series","how":"play","asked":true,"scene":["gong"]}""")).Text);
+        Assert.True((await Call(box, "open", """{"find":"Film 1","kind":"series","season":1,"episode":99,"how":"play","asked":true,"scene":["gong"]}""")).Ends);
+        Assert.Contains("that episode", said.Single());
+        Assert.Empty(opened);
+    }
+
+    [Theory, InlineData(Wish, true), InlineData("find me the gong scene in Andor season 1 episode 2", true), InlineData("skip to the part where he falls", true), InlineData("play 1408", false), InlineData("show me films with a great fight scene", false), InlineData("who wrote that scene", false)]
+    public void AWishForASceneIsKnown(string words, bool scene) => Assert.Equal(scene, Wording.IsScene(words));
 
     [Fact]
     public void ASentenceThatIsNotRememberedExactlyIsFoundByItsWords()
@@ -192,7 +249,8 @@ public class LandingTests
     [Fact]
     public async Task WhatCantBeReadAheadIsFoundOnceItPlays()
     {
-        var (box, _, opened) = Opens(true, null);
+        var (box, g, opened) = Opens(true, null);
+        g.Elsewhere = true;
         await Open(box, "\"scene\":[\"Wilson\"]");
         Assert.False(opened.Single()!.Sure);
     }

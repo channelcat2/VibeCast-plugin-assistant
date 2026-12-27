@@ -13,6 +13,8 @@ internal sealed class FakeGuide : IGuide
     public List<string> Asked { get; } = [];
     public bool Idle { get; set; }
     public bool Series { get; set; }
+    /// <summary>What is found is in the library.</summary>
+    public bool Own { get; set; }
     public bool Live { get; set; }
     /// <summary>An ad is on.</summary>
     public bool Stands { get; set; }
@@ -28,7 +30,7 @@ internal sealed class FakeGuide : IGuide
     {
         Asked.Add($"find {words} {kind} {most}");
         if (Fails is not null) throw Fails;
-        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null && !Elsewhere }, Film(2)]);
+        return Hangs?.Task ?? Task.FromResult<IReadOnlyList<Pick>>([Film(1) with { Kind = Series ? PickKind.Series : PickKind.Film, Plays = Reads is not null && !Elsewhere, Mine = Own }, Film(2)]);
     }
     public Task<IReadOnlyList<Pick>> Videos(VideoWish wish, CancellationToken ct = default)
     {

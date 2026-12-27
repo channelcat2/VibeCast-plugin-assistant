@@ -43,6 +43,10 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
     public const string Find = "find", Videos = "youtube", Suggest = "suggest", Seen = "recently_watched", Started = "continue_watching", Screen = "on_screen", Show = "show", Open = "open", Player = "player", Scenes = "scenes", Go = "go_to", Undo = "never_mind", Choose = "set_player", Library = "library", Prepare = "prepare_downloads", Coming = "downloads", Hunt = "search_app";
     /// <summary>Opens the search of an app, by its name for VibeCast, which closes the assistant. Says what is wrong, or null.</summary>
     public Func<string, string, Task<string?>>? Seek { get; set; }
+    /// <summary>What they said, as far as it is known here.</summary>
+    public Func<string>? Asked { get; set; }
+    private string? _reminded, _readFor; // What they had said then.
+    private readonly HashSet<(string Id, string Asked)> _unopened = [];
     /// <summary>Goes to a place in what plays, and leaves it to be watched from there. The second is true for a scene, and false for a jump of some seconds. Says what is wrong, or null.</summary>
     public Func<Place, bool, Task<string?>>? Move { get; set; }
     /// <summary>Something about the player was changed, which they want to see.</summary>
@@ -369,8 +373,10 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         if (meant.Count > 0) { if (!picks.Any(x => x.Item1.Id == meant[0].Id)) picks.Add((meant[0], Short(p.Text("why"), 140) ?? "")); if (Begins(p) is { } begins) places.TryAdd(meant[0].Id, begins); }
                         else lost.Add(Short(p.Text("find") ?? p.Text("id"), 80) ?? "?");
                     if (picks.Count == 0) return No("None of these could be found. Use find or suggest first, or other titles.");
+                    var forScene = Wording.IsScene(Asked?.Invoke() ?? "");
+                    if (forScene && places.Count == 0 && picks.Any(x => IsStory(x.Item1)) && Reminds()) return No(Remind);
                     if (o.Text("say")?.Trim() is { Length: > 0 } along) Says?.Invoke(along);
-                    Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]) { Places = places });
+                    Shows?.Invoke(new(Short(o.Text("title"), 60) ?? "For you", [.. picks.Take(12)]) { Places = places, Starts = forScene });
                     if (o["replies"] is JsonArray replies) Offers?.Invoke([.. replies.OfType<JsonValue>().Select(r => r.TryGetValue(out string? s) ? s.Trim() : "").Where(s => s.Length is > 0 and < 60).Take(3)]);
                     return Say(lost.Count > 0 ? $"Shown, without what can't be found here: {string.Join("; ", lost)}. If you mentioned one of these, say in a short sentence that it isn't available." : "Shown.") with { Lost = lost };
                 case Hunt:
@@ -386,6 +392,14 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (Act is null) return No("Not possible now.");
                     var (pick, how, part) = (await Theirs(guide, which1[0], ct), o.Text("how") ?? "page", Begins(o));
                     _found[pick.Id] = pick;
+                    var ask = Asked?.Invoke() ?? "";
+                    // Whatever the one who answers chose: a page is not the scene they asked for.
+                    if (how != "queue" && IsStory(pick) && (part is not null || Wording.IsScene(ask) || _unopened.Contains((pick.Id, ask))))
+                    {
+                        if (!pick.Plays) return NoScene(pick, part, ask);
+                        if (part is null && _readFor != ask && Reminds()) return No(Remind);
+                        how = "play";
+                    }
                     // They wanted a part of it, which was looked for before. It plays also when that isn't in there.
                     if (how == "page" && _readAhead.Contains(pick.Id)) how = "play";
                     if (how == "queue" || pick.Kind == PickKind.Game) part = null; else if (part is not null) how = "play";
@@ -398,7 +412,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                         if ((ahead.Place.How is Landed.Lost or Landed.Unsure && part.Words.Count > 0 || ahead.Place.How == Landed.Near && ahead.Script.Lines.Count > 0) && sight().Screen && _readAhead.Add(pick.Id))
                         {
                             Looked = true;
-                            _found[pick.Id] = pick;
+                            _readFor = ask;
                             return No(new JsonObject
                             {
                                 ["note"] = $"Nothing was opened yet, for {(ahead.Place.How == Landed.Unsure && ahead.Place.At is { } maybe ? $"it isn't certain which part it is. Some of the words are at {string.Join(", ", ahead.Place.Others.Prepend(maybe).Select(Clock))}, which may all be wrong" : "these words don't fit a part of it")}. Find the part in what is said here, in the sounds that are described, and in where nobody speaks, together with what you know of the story. Then call open again with id {pick.Id} and at, a few seconds before it begins, with others where it could be too, and with sure false if you aren't certain. If it can't be in there, call open with the id alone, and say in one sentence that you couldn't find it. Don't tell what happens.",
@@ -410,15 +424,32 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     Log?.Invoke($"opens one: {how}, {(pick.Mine ? "of their own" : "not their own")}, {(pick.Plays ? "starts" : "has a page")}{(part is null ? "" : $", a part, {part.How}{(part.Sure ? "" : ", not looked up yet")}")}");
                     if (o.Text("say")?.Trim() is { Length: > 0 } before) Says?.Invoke(before);
                     // What is on is only left when they asked for something else. That is looked at here, and not told.
-                    if (how != "queue" && o.Flag("asked") != true && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
+                    if (how != "queue" && o.Flag("asked") != true && !Wording.IsScene(ask) && (await guide.Now()).Playing) { Shows?.Invoke(new("Is it this one?", [(pick, "")]) { Starts = how == "play", Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } }); return Say("It is shown as a card, and starts when they choose it."); }
                     if (await Act(pick, how, part) is { } wrong) return No(wrong);
-                    return Say(part is null ? "Done." : part is { Sure: true, At: { } from1 } ? $"It starts at {Clock(from1)}." + (part.How == Landed.Near ? " That part couldn't be looked up, so it is only a guess, which they are told." : part.How == Landed.Unsure ? " They are told that you aren't sure, and how to try the next place." : "") : part.Sure ? "It starts, but that part wasn't found, which they are told." : pick.Plays ? "It starts, and goes to that part by itself." : "Its page opens, where they choose a service. Once it plays there, it goes to that part by itself.");
+                    return Say(part is null ? "Done." : part is { Sure: true, At: { } from1 } ? $"It starts at {Clock(from1)}." + (part.How == Landed.Near ? " That part couldn't be looked up, so it is only a guess, which they are told." : part.How == Landed.Unsure ? " They are told that you aren't sure, and how to try the next place." : "") : part.Sure ? "It starts, but that part wasn't found, which they are told." : "It starts, and goes to that part by itself.");
                 default: return No("There is no such tool.");
             }
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is System.Net.Http.HttpRequestException or TaskCanceledException or TimeoutException or System.IO.IOException) { return No("That can't be reached right now."); }
+
+        // Once for each question.
+        bool Reminds() { var ask = Asked?.Invoke() ?? ""; if (_reminded == ask) return false; _reminded = ask; Log?.Invoke("a scene was asked for and none was given: asks again"); return true; }
+        // It says so itself, and never leaves them at a page. Their own choice of the card may open that.
+        Result NoScene(Pick pick, Place? part, string ask)
+        {
+            _unopened.Add((pick.Id, ask));
+            var numbered = o.Number("season") is not null && o.Number("episode") is not null;
+            Log?.Invoke($"a scene was asked for, and nothing opened: {pick.Kind}, {(pick.Mine ? "of their own" : "not their own")}{(numbered ? ", with an episode" : "")}");
+            if (pick is { Kind: PickKind.Series, Mine: true } && !numbered) return No($"Nothing was opened, for “{pick.Title}” is a series, and a scene is in one episode. Call open again with id {pick.Id}, season, episode and scene. If you don't know which episode it is, look it up on the internet, or ask them in one sentence.");
+            if (pick is { Kind: PickKind.Series, Mine: true }) { Says?.Invoke($"I couldn't find that episode of “{pick.Title}” in your Plex library, so I can't play the scene."); return Say("They were told that this episode isn't in their library.") with { Ends = true }; }
+            Says?.Invoke($"I couldn't find “{pick.Title}”{(pick.Year is { } year ? $" ({year})" : "")} in your Plex library, so I can't play the scene from here. Select it to see where you can watch it.");
+            Shows?.Invoke(new("Not in your library", [(pick, "")]) { Starts = true, Places = part is null ? null : new Dictionary<string, Place> { [pick.Id] = part } });
+            return Say("They were told that it isn't in their library, and see a card that opens its page.") with { Ends = true };
+        }
     }
 
+    private static bool IsStory(Pick p) => p.Kind is PickKind.Film or PickKind.Series or PickKind.Episode;
+    private const string Remind = "Nothing was shown or opened yet: they asked for a scene, and you didn't say which part. When one title is meant, call open with it and with scene, at or both, and with season and episode for a series. When they didn't mean a scene in it, do the same as before again.";
     private const string NoDownloader = "Nothing that downloads is connected to VibeCast. The Reelhound plugin does that: it is under Settings, Plugins. Say so in one sentence.";
 
     /// <summary>Looks up what can be downloaded for each, and puts it in front of the person. Starts nothing.</summary>

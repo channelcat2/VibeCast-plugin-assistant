@@ -258,7 +258,7 @@ public sealed class AssistantPlugin : IPlugin, IAnswerers
 
     private Talk Begin(IMind mind)
     {
-        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Seek = SearchIn, Log = _host.Log };
+        var tools = _tools = new Toolbox(_host.Guide, () => new(_settings.History, _settings.Screen)) { Act = Start, Move = Go, Seek = SearchIn, Asked = () => _asked, Log = _host.Log };
         var talk = new Talk(mind, tools);
         _ = Warm();
         bool Now() => _talk == talk && _page is not null;

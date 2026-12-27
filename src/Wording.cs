@@ -58,6 +58,13 @@ internal static partial class Wording
     /// <summary>It went to the wrong scene, and they say nothing more than that.</summary>
     public static bool IsElsewhere(string heard) => Elsewhere().IsMatch(string.Join(' ', heard.Replace('’', '\'').Split([' ', ',', '.', '!', '?'], StringSplitOptions.RemoveEmptyEntries)));
 
+    [GeneratedRegex(@"\b(?:the|that|this)\s+(?:[\w'-]+\s+){0,5}(?:scene|part|bit|moment)\b|\bscene\s+(?:where|when|in|of|from|with)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OfScene();
+    [GeneratedRegex(@"\b(?:show|find|play|go|take|bring|skip|jump|put|open|start|watch|see|pull)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Wants();
+    /// <summary>They want to see a scene, so a page or the beginning is not what they asked for.</summary>
+    public static bool IsScene(string heard) => heard.Replace('’', '\'') is var plain && OfScene().IsMatch(plain) && Wants().IsMatch(plain);
+
     public static string Bare(string title)
     {
         var s = new StringBuilder(title.Length);
