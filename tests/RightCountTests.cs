@@ -83,4 +83,59 @@ public class RightCountTests
         stop.Cancel();
         try { await run; } catch (OperationCanceledException) { }
     }
+
+    private readonly List<string> _told = [];
+    private async Task<FakeGuide> Play(FakeGuide guide, PopupWish wish, string? read, Func<FakeGuide, bool> so, Action<FakeGuide>? each = null)
+    {
+        using var stop = new CancellationTokenSource();
+        var by = new Popping(guide, (b, _, _, _) => Task.FromResult(b == Popping.Reader ? read : "none"), false, () => false, _ => { }, _told.Add) { Looks = TimeSpan.FromMilliseconds(10), Coming = TimeSpan.FromMilliseconds(100), Patience = TimeSpan.FromMinutes(5), Reads = TimeSpan.FromMilliseconds(50) };
+        var run = by.Run(wish, stop.Token);
+        for (var i = 0; i < 6000 && !so(guide); i++) { each?.Invoke(guide); await Task.Delay(10); }
+        Assert.True(so(guide), "It never came.");
+        stop.Cancel();
+        try { await run; } catch (OperationCanceledException) { }
+        return guide;
+    }
+    private static FakeGuide Talking => new() { Words = (true, [.. Enumerable.Range(0, 120).Select(i => (TimeSpan.FromMinutes(i), i % 30 == 15 ? "My swamp!" : $"Line {i}"))]) };
+
+    [Fact]
+    public async Task The_rules_come_until_they_were_seen()
+    {
+        var places = new List<TimeSpan>();
+        var (step, wait) = (0, 0);
+        await Play(Talking, Game, Found, _ => step == 5, g =>
+        {
+            if (g.Popped is not [{ } on] || on.All.Find(p => p.Kind == PopupKind.Rules) is not { } rules) return;
+            if (places.Count == 0 || places[^1] != rules.At) places.Add(rules.At);
+            switch (step)
+            {
+                case 0: on.At = TimeSpan.FromMinutes(20); step++; break; // Skipped before they came up.
+                case 1 when rules.At > TimeSpan.FromMinutes(20): on.At = rules.At + TimeSpan.FromSeconds(1); step++; break; // Now they are up,
+                case 2 when ++wait == 5: on.At = TimeSpan.FromMinutes(40); step++; break; // and somebody skips at once.
+                case 3 when rules.At > TimeSpan.FromMinutes(40): on.At = rules.At + TimeSpan.FromSeconds(1); (step, wait) = (4, 0); break;
+                case 4 when ++wait == 100: on.At = TimeSpan.FromMinutes(60); (step, wait) = (6, 0); break; // Read. They don't come again.
+                case 6 when ++wait == 50: step = 5; break;
+            }
+        });
+        Assert.Equal([5, 20, 40], places.Select(p => (int)p.TotalMinutes));
+        Assert.Empty(_told);
+    }
+
+    [Fact]
+    public async Task It_says_why_there_is_no_game()
+    {
+        // Nothing to read in a film from Plex.
+        var guide = await Play(new FakeGuide { Words = (false, []) }, Game, null, g => g.Popped is [{ Open: false }]);
+        Assert.Equal("I can't make a game out of this: it has no subtitles that I can read, so I couldn't tell when something happens.", Assert.Single(_told));
+        // No answer, and a draft of which nothing is ever said.
+        _told.Clear();
+        var draft = Game with { Rules = [new("Somebody says “owl”", "Take a sip", "🦉", ["owl"])] };
+        await Play(Talking, draft, null, g => g.Popped is [{ Open: false }]);
+        Assert.Contains("the AI service gave no answer", Assert.Single(_told));
+        // What is said in it is kept.
+        _told.Clear();
+        guide = await Play(Talking, draft with { Rules = [.. draft.Rules, new("Somebody says “swamp”", "Take a sip", "🐸", ["swamp"])] }, null, g => g.Popped is [{ } on] && on.All.Any(p => p.Kind == PopupKind.Rules));
+        Assert.Equal("🐸 Somebody says “swamp”: take a sip", guide.Popped[0].All.Find(p => p.Kind == PopupKind.Rules)!.Text);
+        Assert.Empty(_told);
+    }
 }

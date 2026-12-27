@@ -421,7 +421,7 @@ internal sealed class Toolbox(IGuide guide, Func<Sight> sight)
                     if (popups.Next) return Say("They begin with what is started next. Call open now.");
                     if (!plays) return Say("Nothing plays yet. They begin with the next film, episode or video that is started. Tell them so in one sentence" + (o.Text("say") is null ? "." : ", if you haven't."));
                     Changed?.Invoke();
-                    return Say("They begin as soon as it plays on. All of the subtitles are read first when they can be had, also while they are off, which can take a minute. Then the rules of a game are shown.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
+                    return Say("They begin as soon as it plays on. All of the subtitles are read first when they can be had, also while they are off, which can take a minute. Then the rules of a game are shown by themselves. Until then nobody knows whether there is a game in it, so say that you are making it, and not that it is ready. They are told when it can't be made, and why.") with { Ends = o.Text("say")?.Trim() is { Length: > 0 } };
                 case Undo:
                     TakenBack?.Invoke();
                     return Say("Nothing was done, and they were told so.") with { Ends = true };

@@ -103,7 +103,7 @@ internal sealed class FakePopups(string name) : IPopups
     public int Left => All.Count;
     public List<Popup> All { get; } = [];
     public Popup? Last { get; set; }
-    IReadOnlyList<(Popup Popup, bool Shown)> IPopups.All => [.. All.Select(p => (p, p.At <= At))];
+    IReadOnlyList<(Popup Popup, bool Shown)> IPopups.All => [.. All.Select(p => (p, p.At <= At && (p.Kind != PopupKind.Rules || p.At > At - PopupTrack.Late)))];
     public int Remove(Func<Popup, bool> which) => All.RemoveAll(p => which(p));
     public List<Popup> Shown { get; } = [];
     public void Add(IEnumerable<Popup> popups) => All.AddRange(popups);

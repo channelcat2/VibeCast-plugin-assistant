@@ -254,9 +254,34 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         return null;
     }
 
+    /// <summary>When the rules came up, and where the film was then. Null while nobody has seen them for long enough.</summary>
+    private (DateTime When, TimeSpan At)? _rulesUp;
+    private bool _rulesSeen;
+
+    /// <summary>
+    /// The rules are always seen. They come again when the film went on without them, such as while the assistant or a menu lay over it, or when somebody
+    /// skipped just then.
+    /// </summary>
+    private void KeepRules(IPopups popups, TimeSpan at)
+    {
+        if (!_ruled || _rulesSeen || Wish.Rules.Count == 0 || popups.Paused) return;
+        var (up, shown) = popups.All.FirstOrDefault(p => p.Popup.Kind == PopupKind.Rules);
+        if (_rulesUp is not { } since)
+        {
+            if (shown) _rulesUp = (DateTime.UtcNow, at);
+            else if (up is null || at > up.At + TimeSpan.FromSeconds(3) || at < up.At - TimeSpan.FromSeconds(3)) Rules(popups, at);
+            return;
+        }
+        var gone = DateTime.UtcNow - since.When;
+        if (at < since.At - TimeSpan.FromSeconds(2) || at > since.At + gone + TimeSpan.FromSeconds(5)) Rules(popups, at); // Somebody skipped, which took them away.
+        else if (gone > Reads) _rulesSeen = true;
+    }
+    /// <summary>So long it takes to read the rules.</summary>
+    internal TimeSpan Reads { get; init; } = TimeSpan.FromSeconds(8);
+
     private void Rules(IPopups popups, TimeSpan at)
     {
-        _ruled = true;
+        (_ruled, _rulesSeen, _rulesUp) = (true, false, null);
         popups.Remove(p => p.Kind == PopupKind.Rules);
         if (Wish.Rules.Count > 0) popups.Add([new(at + TimeSpan.FromSeconds(1), PopupKind.Rules, "", string.Join('\n', Wish.Rules.Select(r => $"{r.Emoji} {r.When}: {Small(r.Do)}".Trim()))) { Title = Wish.Name }]);
     }
@@ -322,7 +347,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         _covered.Clear();
         _known.Clear();
         _changedAt = null;
-        (_anew, _asksAnew, _hearsAnew, _ruled, _readsAnew) = (false, false, false, false, false);
+        (_anew, _asksAnew, _hearsAnew, _ruled, _readsAnew, _rulesSeen, _rulesUp) = (false, false, false, false, false, false, null);
         popups.Counts([.. Wish.Counts.Select(c => c.Tally)]);
         // The rules of a game are chosen by what is said in all of it, so they wait until that was read.
         var holds = Wish.Topic == PopupTopic.Game && !_fitted;
@@ -374,10 +399,21 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             {
                 holds = false;
                 if (outline is { Length: > 0 }) Fit(outline, at);
+                // A draft that nobody could fit may have words that nobody ever says.
+                if (!_fitted && whole && Wish.Rules.Where(r => r.Words.Count == 0 || Heard(r, [.. lines.Where(l => l.At > at)]) > 0).ToList() is var good && good.Count < Wish.Rules.Count)
+                {
+                    if (good.Count == 0)
+                    {
+                        GiveUp(outline is { Length: > 0 } ? "none of the rules I thought of comes true in the rest of it. Ask for another game, or give me your own rules" : "the AI service gave no answer when I sent it the subtitles, and without that none of the rules comes true. Try again in a moment");
+                        break;
+                    }
+                    Wish = Wish with { Rules = good };
+                }
                 _fitted = true;
                 if (!_ruled) Rules(popups, at);
                 if (Far(at)) Hears(at);
             }
+            KeepRules(popups, at);
             if (!holds && !placed && outline is { Length: > 0 }) { placed = true; Comes(outline); }
             if (popups.Paused) { await Task.Delay(Looks, ct); continue; }
             if (!whole)
@@ -394,7 +430,16 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 if (!Far(at) && !rough && DateTime.UtcNow - unread > Looks * 7)
                 {
                     rough = true;
-                    if (Wish.Topic is PopupTopic.Game or PopupTopic.Tally) tell(Wish.Rules.Any(r => r.Words.Count > 0) || Wish.Counts.Any(c => c.Words.Count > 0) ? "This has no subtitles I can read ahead. Turn them on, and popups come when one of the words is said." : "This has no subtitles I can read, so I can't tell when it happens.");
+                    if (Wish.Topic is PopupTopic.Game or PopupTopic.Tally)
+                    {
+                        // In an app, the lines on the screen can still be read as they come.
+                        if (film.Now.App == "Plex" && lines.Count == 0 || !Wish.Rules.Any(r => r.Words.Count > 0) && !Wish.Counts.Any(c => c.Words.Count > 0))
+                        {
+                            GiveUp("it has no subtitles that I can read, so I couldn't tell when something happens");
+                            break;
+                        }
+                        tell($"{film.Now.App} doesn't give me the subtitles of this ahead of time. Turn them on, and it counts when one of the words is said.");
+                    }
                     else await Guess();
                 }
             }
@@ -413,6 +458,14 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             began = DateTime.UtcNow;
             log($"popups: all {lines.Count} lines are read first");
             reading = Asks(Reader, Reading(Wish, film.Now, film.Story, lines, !_fitted));
+        }
+
+        // Better none than one that stands at 0 without a word.
+        void GiveUp(string why)
+        {
+            tell($"I can't {(Wish.Topic == PopupTopic.Tally ? "count this" : "make a game out of this")}: {why}.");
+            log($"popups are given up: {why}");
+            popups.End();
         }
 
         void Fit(string found, TimeSpan at)

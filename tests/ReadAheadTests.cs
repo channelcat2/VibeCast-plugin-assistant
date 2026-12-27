@@ -69,13 +69,13 @@ public class ReadAheadTests
 
     [Theory, InlineData(null), InlineData("I can't do that."), InlineData("rule | Only one | Take a sip | 🍺 | lantern")]
     public async Task Without_a_good_answer_the_draft_is_played(string? answer) =>
-        Assert.Contains("dragon", Assert.Single(await Until(Game, () => Writes, _ => Task.FromResult(answer)), p => p.Kind == PopupKind.Rules).Text);
+        Assert.Equal("🚪 Somebody leaves: take two sips", Assert.Single(await Until(Game, () => Writes, _ => Task.FromResult(answer)), p => p.Kind == PopupKind.Rules).Text); // Nobody ever says "dragon".
 
     [Fact]
     public async Task Nobody_waits_for_it_without_end()
     {
         var never = new TaskCompletionSource<string?>();
-        Assert.Contains("dragon", Assert.Single(await Until(Game, () => Writes, _ => never.Task, TimeSpan.FromMilliseconds(200)), p => p.Kind == PopupKind.Rules).Text);
+        Assert.Contains("Somebody leaves", Assert.Single(await Until(Game, () => Writes, _ => never.Task, TimeSpan.FromMilliseconds(200)), p => p.Kind == PopupKind.Rules).Text);
     }
 
     [Fact]
