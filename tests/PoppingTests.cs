@@ -204,7 +204,45 @@ public class PoppingTests
         Assert.Equal(2, all[0].Text.Split('\n').Length);
         Assert.Contains("take a sip", all[0].Text);
         // The second came too soon after the first.
-        Assert.Equal([T("0:06:01"), T("0:08:01")], all.Where(p => p.Kind == PopupKind.Game).Select(p => p.At));
+        Assert.Equal([T("0:06:01"), T("0:06:41"), T("0:08:01")], all.Where(p => p.Kind == PopupKind.Game).Select(p => p.At));
+    }
+
+    [Fact]
+    public async Task A_game_is_up_before_anybody_has_read_all_of_it()
+    {
+        // Subtitles that are pictures take their time, and so does whoever reads all lines. The rules wait for neither, and the count only for the first.
+        var (lines, reads) = (new TaskCompletionSource(), new TaskCompletionSource<string?>());
+        _guide.Slow = lines.Task;
+        _guide.Words = (true, [(T("0:01:00"), "Magic!"), .. Enumerable.Range(0, 150).Select(i => (TimeSpan.FromSeconds(300 + i * 20), i % 10 == 0 ? "More magic" : i % 10 == 5 ? "Hold the lamp" : $"Line {i}"))]);
+        using var stop = new CancellationTokenSource();
+        var by = new Popping(_guide, (b, w, _, _) => { if (b != Popping.Reader) return Task.FromResult<string?>("none"); _asked.Add((b, w)); return reads.Task; }, false, () => false, _ => { }, _ => { }) { Looks = TimeSpan.FromMilliseconds(10), Soon = TimeSpan.FromMilliseconds(20) };
+        var game = Game with { Rules = [new("Magic is said", "Take a sip", "🍺", ["magic"]) { Tally = "Sips" }, new("Nobody says this", "Take a sip", "🍺", ["zebra"]) { Tally = "Sips" }, new("Somebody leaves", "Take a sip", "🚪", []) { Tally = "Sips" }], Counts = [new("Sips", "🍺", "", [], 0, 0)] };
+        int Sips() { try { return _guide.Popped[0].All.Where(p => p.Tally == "Sips" && p.At <= _guide.Popped[0].At).Sum(p => p.By); } catch (InvalidOperationException) { return -1; } } // It is adding some.
+        var run = by.Run(game, stop.Token);
+        async Task Comes(Func<bool> so) { for (var i = 0; i < 6000 && !so(); i++) await Task.Delay(10); Assert.True(so()); }
+        await Comes(() => _guide.Popped.Count > 0 && _guide.Popped[0].All.Any(p => p.Kind == PopupKind.Rules));
+        var up = _guide.Popped[0];
+        Assert.Equal(3, up.All.Single(p => p.Kind == PopupKind.Rules).Text.Split('\n').Length);
+        Assert.StartsWith("Reading the subtitles", up.State);
+        Assert.Equal(0, Sips());
+
+        lines.SetResult();
+        up.At = T("0:55:10");
+        await Comes(() => Sips() == 16); // Each time it was said until here, also before they asked.
+        up.At = T("0:05:10");
+        Assert.Equal(2, Sips());
+        Assert.DoesNotContain("Nobody says this", up.All.Single(p => p.Kind == PopupKind.Rules).Text);
+        await Comes(() => _asked.Count == 1);
+        Assert.Contains("on their screen already", _asked[0].Words);
+
+        // The new ones are numbered on, and what has no words is found by whoever reads.
+        reads.SetResult("rule | The lamp is held | Take a sip | 🪔 | lamp | count: Sips\ncomes | 0:02:00 | 2 | Bo leaves\ncomes | 0:50:00 | 2 | Cy leaves");
+        up.At = T("0:55:10");
+        await Comes(() => Sips() == 16 + 15 + 2);
+        await Comes(() => up.All.Single(p => p.Kind == PopupKind.Rules).Text.Contains("lamp", StringComparison.Ordinal));
+        Assert.Equal("", string.Concat(by.Wish.Rules.Where(r => r.When.StartsWith("Nobody", StringComparison.Ordinal)).Select(r => r.When)));
+        stop.Cancel();
+        try { await run; } catch (OperationCanceledException) { }
     }
 
     [Fact]

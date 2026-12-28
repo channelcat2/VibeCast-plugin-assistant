@@ -50,7 +50,7 @@ internal sealed partial record PopupWish(PopupTopic Topic, string Name, string W
     public bool Own { get; init; }
 
     /// <summary>So far apart they are at least. A game has fewer, for each one is a sip.</summary>
-    public TimeSpan Gap => TimeSpan.FromSeconds((Topic == PopupTopic.Game, Amount) switch { (true, "few") => 240, (true, "many") => 45, (true, _) => 110, (_, "few") => 180, (_, "many") => 25, _ => 60 });
+    public TimeSpan Gap => TimeSpan.FromSeconds((Topic == PopupTopic.Game, Amount) switch { (true, "few") => 120, (true, "many") => 20, (true, _) => 45, (_, "few") => 180, (_, "many") => 25, _ => 60 });
 
     /// <summary>What runs, for the assistant, so that it can change a part of it.</summary>
     public string Told => $"“{Name}”, {Topic.ToString().ToLowerInvariant()}, {Amount}. {Wish}{string.Concat(Rules.Select(r => $" {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}]" : "")}{(r.Tally.Length > 0 ? $" (counts {r.By} for {r.Tally})" : "")};"))}{(Counts.Count > 0 ? " Counted: " + string.Join("; ", Counts.Select(c => $"{c.Emoji} {c.Name}{(c.What.Length > 0 ? $", {c.What}" : "")}{(c.Words.Count > 0 ? $" [{string.Join(", ", c.Words)}]" : "")}{(c.Goal > 0 ? $", goal {c.Goal}" : "")}")) : "")}";
@@ -138,6 +138,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     internal Func<bool> Quiet { get; init; } = () => false;
     /// <summary>Longer than that nobody waits until the whole script is read.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(90);
+    /// <summary>So long the rules wait for what is said, when that is nearly there.</summary>
+    internal TimeSpan Soon { get; init; } = TimeSpan.FromSeconds(2.5);
     /// <summary>So long the rules wait for subtitles that come after the film.</summary>
     internal TimeSpan Coming { get; init; } = TimeSpan.FromSeconds(20);
     /// <summary>With fewer lines, the first part has nearly all of it anyway.</summary>
@@ -362,8 +364,10 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         _changedAt = null;
         (_anew, _asksAnew, _hearsAnew, _ruled, _readsAnew, _rulesSeen, _rulesUp) = (false, false, false, false, false, false, null);
         popups.Counts([.. Wish.Counts.Select(c => c.Tally)]);
-        // The rules of a game are chosen by what is said in all of it, so they wait until that was read.
+        // The draft of a game begins at once. More rules come when all that is said was read.
         var holds = Wish.Topic == PopupTopic.Game && !_fitted;
+        List<string>? given = null; // The rules that were up when that was asked for.
+        Task<(bool, IReadOnlyList<(TimeSpan At, string Text)>)>? loading = null;
         if (!holds) Rules(popups, film.Now.At);
         Task<string?>? reading = null;
         string? outline = null;
@@ -372,10 +376,12 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
 
         // How far the words were looked through, for some services hand out their subtitles piece by piece.
         TimeSpan? heard = null;
-        var (whole, lines) = await Script(ct);
+        popups.State = "Reading the subtitles…";
+        var (whole, lines) = await Load((false, []), Soon);
         var said = lines.Count;
         var notes = Wish.Topic is PopupTopic.Game or PopupTopic.Tally ? null : Look();
         bool Far(TimeSpan at) => whole || lines.Count > 0 && lines[^1].At > at + TimeSpan.FromSeconds(60);
+        if (holds) Draft(film.Now.At);
         Begin();
         if (!holds && Far(film.Now.At)) Hears(film.Now.At);
         var (fails, looked, seen, unread) = (0, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow);
@@ -408,12 +414,13 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 log($"popups were changed: {Wish.Topic}, {Wish.Rules.Count} rules, {Wish.Amount}");
             }
             if (reading is { IsCompleted: true } && outline is null) outline = await reading ?? "";
-            if (holds && (reading is null ? whole || lines.Count > 0 || DateTime.UtcNow - began > Coming : outline is not null || DateTime.UtcNow - began > Patience))
+            if (holds && loading is null && (reading is null ? whole || lines.Count > 0 || DateTime.UtcNow - began > Coming : outline is not null || DateTime.UtcNow - began > Patience))
             {
                 holds = false;
+                var draft = Wish.Rules;
                 if (outline is { Length: > 0 }) Fit(outline, at);
                 // A draft that nobody could fit may have words that nobody ever says.
-                if (!_fitted && whole && Wish.Rules.Where(r => r.Words.Count == 0 || Heard(r, [.. lines.Where(l => l.At > at)]) > 0).ToList() is var good && good.Count < Wish.Rules.Count)
+                if (!_fitted && whole && Wish.Rules == draft && Wish.Rules.Where(r => r.Words.Count == 0 || Heard(r, [.. lines.Where(l => l.At > at)]) > 0).ToList() is var good && good.Count < Wish.Rules.Count)
                 {
                     if (good.Count == 0)
                     {
@@ -423,10 +430,11 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                     Wish = Wish with { Rules = good };
                 }
                 _fitted = true;
-                if (!_ruled) Rules(popups, at);
+                if (!_ruled || !draft.SequenceEqual(Wish.Rules, RuleComparer.Same)) Rules(popups, at);
+                heard = null; // The new ones count from the beginning too.
                 if (Far(at)) Hears(at);
             }
-            popups.State = holds ? "Reading the subtitles to make the game…" : reading is { IsCompleted: false } || Unknown.Writes && _covered.Count == 0 && fails == 0 ? "Looking for good moments…" : "";
+            popups.State = loading is not null ? "Reading the subtitles…" : holds ? _ruled ? "Finding more for the game…" : "Choosing the rules…" : reading is { IsCompleted: false } || Unknown.Writes && _covered.Count == 0 && fails == 0 ? "Looking for good moments…" : "";
             KeepRules(popups, at);
             if (!holds && !placed && outline is { Length: > 0 }) { placed = true; Comes(outline); }
             if (popups.Paused) { await Task.Delay(Looks, ct); continue; }
@@ -435,8 +443,10 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 // Subtitles can come a moment after the film, or only as they are said.
                 if (DateTime.UtcNow - looked > (holds || Wish.Rules.Any(r => r.Words.Count > 0) || Wish.Counts.Any(c => c.Words.Count > 0) ? Looks : TimeSpan.FromSeconds(20)))
                 {
-                    (whole, lines) = await Script(ct);
-                    looked = DateTime.UtcNow;
+                    (whole, lines) = await Load((whole, lines), Looks);
+                    looked = loading is null ? DateTime.UtcNow : DateTime.MinValue;
+                    if (loading is not null) { unread = DateTime.UtcNow; continue; }
+                    if (holds) Draft(at);
                     Begin();
                     if (holds) continue;
                     if (Far(at)) Hears(at); else Live(at);
@@ -447,7 +457,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                     if (Wish.Topic is PopupTopic.Game or PopupTopic.Tally)
                     {
                         // In an app, the lines on the screen can still be read as they come.
-                        if (film.Now.App == "Plex" && lines.Count == 0 || !Wish.Rules.Any(r => r.Words.Count > 0) && !Wish.Counts.Any(c => c.Words.Count > 0))
+                        if (loading is null && film.Now.App == "Plex" && lines.Count == 0 || !Wish.Rules.Any(r => r.Words.Count > 0) && !Wish.Counts.Any(c => c.Words.Count > 0))
                         {
                             GiveUp("it has no subtitles that I can read, so I couldn't tell when something happens");
                             break;
@@ -465,13 +475,38 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         log($"popups are over: {Count} were written");
         return null;
 
+        // What is pictures has to be looked at, which can take a while. Nothing else waits for that.
+        async Task<(bool, IReadOnlyList<(TimeSpan At, string Text)>)> Load((bool, IReadOnlyList<(TimeSpan At, string Text)>) before, TimeSpan most)
+        {
+            loading ??= Script(ct);
+            if (!loading.IsCompleted) await Task.WhenAny(loading, Task.Delay(most, ct));
+            ct.ThrowIfCancellationRequested();
+            if (!loading.IsCompleted) return before;
+            var got = await loading;
+            loading = null;
+            return got;
+        }
+
+        // The rules as they were thought up, without those whose words nobody says in this. They are on the screen within seconds.
+        void Draft(TimeSpan at)
+        {
+            if (loading is null && !whole && lines.Count == 0) return; // Perhaps they come yet, and perhaps there can be no game.
+            var good = whole ? [.. Wish.Rules.Where(r => r.Words.Count == 0 || Heard(r, lines) > 0)] : Wish.Rules;
+            if (whole && !good.Any(r => r.Words.Count > 0)) return; // Nothing would happen for now.
+            var fewer = good.Count < Wish.Rules.Count;
+            if (fewer) Wish = Wish with { Rules = good };
+            if (!_ruled || fewer) Rules(popups, at);
+            if (whole) { log($"popups: the game is up, {good.Count} rules, heard {string.Join(", ", good.Select(r => r.Words.Count == 0 ? "-" : Heard(r, lines).ToString(CultureInfo.InvariantCulture)))} times"); Hears(at); }
+        }
+
         // All of the script is read once, as soon as it is there: which game fits, what comes again and again, and where the great moments are.
         void Begin()
         {
             if (reading is not null || !whole || lines.Count < (Wish.Rules.Any(r => r.Words.Count == 0) || Wish.Topic == PopupTopic.Tally ? 1 : Long) || !Wish.Writes) return;
             began = DateTime.UtcNow;
             log($"popups: all {lines.Count} lines are read first");
-            reading = Asks(Reader, Reading(Wish, film.Now, film.Story, lines, !_fitted));
+            given = _ruled && !_fitted ? [.. Wish.Rules.Select(r => r.When)] : null;
+            reading = Asks(Reader, Reading(Wish, film.Now, film.Story, lines, !_fitted, given is not null));
         }
 
         // Better none than one that stands at 0 without a word.
@@ -484,9 +519,15 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
 
         void Fit(string found, TimeSpan at)
         {
-            if (Fitted(found, Wish, [.. lines.Where(l => l.At > at)]) is not { } better) return;
-            Wish = better;
-            log($"popups: {Wish.Rules.Count} rules were chosen by what is said");
+            var better = Fitted(found, Wish, given is null ? [.. lines.Where(l => l.At > at)] : lines, given is null ? 2 : 1);
+            if (given is null && better is null) return;
+            if (given is null) { Wish = better!; log($"popups: {Wish.Rules.Count} rules were chosen by what is said"); return; }
+            // Those that are up stay, except where nothing makes them come true.
+            var come = Moments(found, Wish, given).Select(m => m.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var stay = Wish.Rules.Where(r => r.Words.Count > 0 || come.Contains("rule " + r.When)).ToList();
+            var more = (better?.Rules ?? []).Where(r => !Wish.Rules.Any(o => o.When.Equals(r.When, StringComparison.OrdinalIgnoreCase)) && !(r.Words.Count > 0 && stay.Exists(o => o.Words.Intersect(r.Words, StringComparer.OrdinalIgnoreCase).Any()))).Take(Math.Max(0, 6 - stay.Count)).ToList();
+            log($"popups: {stay.Count} of {Wish.Rules.Count} rules stay, and {more.Count} are new");
+            if (stay.Count + more.Count > 0) Wish = (better ?? Wish) with { Rules = [.. stay, .. more], Name = Wish.Name };
         }
 
         // The moments of what nobody says in so many words, for all of it at once. So a count is right wherever somebody goes.
@@ -495,7 +536,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             var had = popups.All.Where(p => p.Popup.At <= (_changedAt ?? TimeSpan.MinValue)).Select(p => p.Popup.Tally).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var (cards, counted) = (new List<Popup>(), new List<Popup>());
             var before = _known.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var (key, one) in Moments(found, Wish))
+            foreach (var (key, one) in Moments(found, Wish, given))
             {
                 if (before.Contains(key)) continue; // From the time before.
                 _known.Add(key);
@@ -669,12 +710,14 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     }
 
     /// <summary>Each moment that was found when all of it was read, with the rule or the count it is for.</summary>
-    internal static List<(string Key, Popup Popup)> Moments(string answer, PopupWish wish)
+    /// <param name="given">The names of the rules that were there already. New ones are numbered on from these.</param>
+    internal static List<(string Key, Popup Popup)> Moments(string answer, PopupWish wish, IReadOnlyList<string>? given = null)
     {
         var parts = answer.Split('\n').Select(l => l.Trim().Trim('`').Trim('|').TrimStart('-', '*', '•', ' ').Split('|', StringSplitOptions.TrimEntries)).ToList();
         // Its numbers go by its own rules. Some of these may have been left out.
         var names = parts.Where(p => p.Length >= 4 && p[0] == "rule").Select(p => p[1]).ToList();
-        if (names.Count == 0 || !names.Exists(n => wish.Rules.Any(r => Named(r, n)))) names = names.Count > 0 ? [] : [.. wish.Rules.Select(r => r.When)];
+        if (given is not null) names = [.. given, .. names.Where(n => !given.Contains(n, StringComparer.OrdinalIgnoreCase))];
+        else if (names.Count == 0 || !names.Exists(n => wish.Rules.Any(r => Named(r, n)))) names = names.Count > 0 ? [] : [.. wish.Rules.Select(r => r.When)];
         var all = new List<(string, Popup)>();
         foreach (var p in parts)
         {
@@ -732,7 +775,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         scene | time as h:mm:ss | what happens there that is worth a popup, and what it goes back to
         note | something that runs through all of it, such as a joke that comes again, a word somebody always says, or who somebody is
 
-        - name and rule only when you are asked for the rules of a game. Then give 3 to 6. You get a draft with how often each is heard: keep what is good, and replace what never comes or comes all the time. Choose the kind of game and its rules by what really makes this title special: what people keep saying, what keeps happening. Each should come true some 3 to 15 times, spread over all of it.
+        - name and rule only when you are asked for the rules of a game, or for more of them. Give all you are asked for. You get a draft with how often each is heard: keep what is good, and replace what never comes or comes all the time, except when they are on the screen already. Choose the kind of game and its rules by what really makes this title special: what people keep saying, what keeps happening. Each should come true some 3 to 15 times, spread over all of it.
         - At least two rules go by words, for these are heard at once and never missed. Take the words exactly as they stand in the subtitles, also other forms of them, and only when they always mean this. Sounds in brackets count as words too.
         - The rules are shown before it goes on. So they must not give away anything of the story: not who dies, who it was, how it ends, or a name that is a surprise.
         - A rule can end with one or more of these parts: | effect: name | sound: name | count: name of one of their counts | by: how many. Effects only for a rule that is rare. For a drinking game a sip, or two for something rare, never a whole glass.
@@ -806,11 +849,12 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
 
     internal static string Researching(PopupWish wish, ScreenNow now, ScreenStory story) => $"Today is {DateTime.Now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}.\n{About(now, story)}\n{Wanted(wish)}";
 
-    internal static string Reading(PopupWish wish, ScreenNow now, ScreenStory story, IReadOnlyList<(TimeSpan At, string Text)> lines, bool rules)
+    /// <param name="up">The rules are on the screen already, and there can only be more.</param>
+    internal static string Reading(PopupWish wish, ScreenNow now, ScreenStory story, IReadOnlyList<(TimeSpan At, string Text)> lines, bool rules, bool up = false)
     {
         var text = new StringBuilder(About(now, story)).Append('\n').Append(Wanted(wish)).Append('\n');
         if (wish.Topic == PopupTopic.Game)
-            text.Append(rules ? "Choose the rules. The draft:\n" : "The rules are fixed, so give none:\n").AppendJoin('\n', wish.Rules.Select((r, i) => $"{i + 1}. {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}], heard {Heard(r, lines)} times" : "")}")).Append('\n');
+            text.Append(up ? $"These rules are on their screen already and stay, so don't give them again. Add {Math.Max(1, 6 - wish.Rules.Count)} new ones, which are numbered on from {wish.Rules.Count + 1}, and give comes for all of them without words, old and new:\n" : rules ? "Choose the rules. The draft:\n" : "The rules are fixed, so give none:\n").AppendJoin('\n', wish.Rules.Select((r, i) => $"{i + 1}. {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}], heard {Heard(r, lines)} times" : "")}")).Append('\n');
         if (wish.Counts.Count > 0) text.Append("Their counts: ").AppendJoin("; ", wish.Counts.Select(c => c.Words.Count > 0 ? $"{c.Name} (heard)" : c.What.Length > 0 ? $"{c.Name}: {c.What}" : $"{c.Name} (moved on by the rules)")).Append('\n');
         text.Append(CultureInfo.InvariantCulture, $"They are at {Toolbox.Clock(now.At)}.\nAll of the subtitles:\n");
         // Of what goes on for many hours, a line now and then is left out.
@@ -833,7 +877,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
 
     /// <summary>The game with the rules that were chosen by what is said. Null when there are none that work, and then the draft stays.</summary>
     /// <param name="lines">What is still to come.</param>
-    internal static PopupWish? Fitted(string answer, PopupWish wish, IReadOnlyList<(TimeSpan At, string Text)> lines)
+    internal static PopupWish? Fitted(string answer, PopupWish wish, IReadOnlyList<(TimeSpan At, string Text)> lines, int least = 2)
     {
         var (rules, name) = (new JsonArray(), "");
         foreach (var p in answer.Split('\n').Select(l => l.Trim().Trim('`').Trim('|').TrimStart('-', '*', '•', ' ').Split('|', StringSplitOptions.TrimEntries)))
@@ -848,10 +892,10 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
                 ["count"] = wish.Counts.FirstOrDefault(c => c.Name.Equals(Of("count"), StringComparison.OrdinalIgnoreCase))?.Name ?? "", ["by"] = int.TryParse(Of("by").TrimStart('+'), out var by) ? by : 1,
             });
         }
-        if (rules.Count < 2 || PopupWish.Read(new JsonObject { ["rules"] = rules, ["title"] = name }, wish) is not { } better) return null;
+        if (rules.Count < least || PopupWish.Read(new JsonObject { ["rules"] = rules, ["title"] = name }, wish) is not { } better) return null;
         // One that nobody ever says is no fun.
         var good = better.Rules.Where(r => r.Words.Count == 0 || Heard(r, lines) > 0).ToList();
-        return good.Count < 2 ? null : better with { Rules = good, Own = wish.Own };
+        return good.Count < least ? null : better with { Rules = good, Own = wish.Own };
     }
 
     internal static string Writing(PopupWish wish, ScreenNow now, ScreenStory story, IReadOnlyList<(TimeSpan At, string Text)> lines, TimeSpan from, TimeSpan to, string? notes, IReadOnlyList<Popup> planned, int pictures = 0, string? outline = null)
@@ -864,6 +908,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         var most = Math.Clamp((int)Math.Ceiling((to - from) / wish.Gap) + 1, 2, 40);
         text.Append(CultureInfo.InvariantCulture, $"Write popups from {Toolbox.Clock(from)} to {Toolbox.Clock(to)}, at most {most}, and at least {(int)wish.Gap.TotalSeconds} seconds apart. count and effect don't go by that.\n");
         if (planned.Where(p => p.Kind is PopupKind.Fact or PopupKind.Difference).TakeLast(30).Select(p => p.Title.Length > 0 ? p.Title : p.Text).ToList() is { Count: > 0 } told) text.Append("Told already: ").AppendJoin("; ", told).Append('\n');
+        if (string.Join(", ", planned.Where(p => p.Kind == PopupKind.Game && p.At >= from && p.At <= to).Select(p => Toolbox.Clock(p.At))) is { Length: > 0 } taken)
+            text.Append(CultureInfo.InvariantCulture, $"At these times there is a popup already, so stay {(int)wish.Gap.TotalSeconds} seconds away from each: {taken}\n");
         if (notes is not null) text.Append("Notes, whose times may be off:\n").Append(notes.Trim()).Append('\n');
         if (outline is not null && string.Join('\n', outline.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("scene", StringComparison.OrdinalIgnoreCase) || l.StartsWith("note", StringComparison.OrdinalIgnoreCase))) is { Length: > 0 } known)
             text.Append("From reading all of it before. Much of that comes later, so never tell or hint at it:\n").Append(known.Length > MostNotes ? known[..MostNotes] : known).Append('\n');

@@ -152,7 +152,7 @@ public class RightCountTests
         var by = new Popping(guide, (b, _, _, _) => b == Popping.Reader ? reads.Task : Task.FromResult<string?>("none"), false, () => false, _ => { }, _told.Add) { Looks = TimeSpan.FromMilliseconds(10), Coming = TimeSpan.FromMilliseconds(100), Patience = TimeSpan.FromMinutes(5), Begins = given.Add };
         var run = by.Run(Game, stop.Token);
         for (var i = 0; i < 6000 && !(guide.Popped.Count > 0 && guide.Popped[0].State.Length > 0); i++) await Task.Delay(10);
-        Assert.StartsWith("Reading the subtitles", guide.Popped[0].State);
+        Assert.Contains(guide.Popped[0].State, new[] { "Reading the subtitles…", "Choosing the rules…", "Finding more for the game…" });
         Assert.Same(guide.Popped[0], Assert.Single(given));
         reads.SetResult(Found);
         for (var i = 0; i < 6000 && (guide.Popped[0].State.Length > 0 || !guide.Popped[0].All.Any(p => p.Kind == PopupKind.Rules)); i++) await Task.Delay(10);

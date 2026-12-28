@@ -52,7 +52,8 @@ internal sealed class FakeGuide : IGuide
     public PlayerInfo? Plays { get; set; } = new() { Moves = true, Choices = [new("Quality", "Auto (480p)", ["Auto", "2160p", "480p"])], Facts = [("Picture", "854 × 480")], Chapters = [(TimeSpan.FromMinutes(40), "The storm")] };
     public Task<PlayerInfo?> Player(CancellationToken ct = default) => Task.FromResult(Plays);
     public (bool, IReadOnlyList<(TimeSpan, string)>) Words { get; set; } = (true, []);
-    public Task<(bool Whole, IReadOnlyList<(TimeSpan At, string Text)> Lines)> Script(CancellationToken ct = default) => Task.FromResult(Words);
+    public async Task<(bool Whole, IReadOnlyList<(TimeSpan At, string Text)> Lines)> Script(CancellationToken ct = default) { if (Slow is { } slow) await slow; return Words; }
+    public Task? Slow { get; set; }
     public Task<string?> Seek(TimeSpan at, bool plays) { Asked.Add($"seek {at} {plays}"); return Task.FromResult<string?>(Refuses-- > 0 ? "An ad may be on." : null); }
     public Task<string?> Choose(string name, string option) { Asked.Add($"choose {name} {option}"); return Task.FromResult(Plays!.Choices.Any(c => c.Name == name && c.Options.Contains(option)) ? null : "There is no such choice now."); }
     public List<Pick> Library { get; } = [];
