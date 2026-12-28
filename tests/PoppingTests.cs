@@ -89,7 +89,7 @@ public class PoppingTests
     [Fact]
     public async Task A_rule_counts_also_when_its_card_has_no_room()
     {
-        _guide.Words = (true, [(T("0:05:20"), "Magic!"), (T("0:05:30"), "Magic."), (T("0:50:00"), "Bye")]);
+        _guide.Words = (true, [(T("0:05:20"), "Magic!"), (T("0:05:24"), "Magic."), (T("0:50:00"), "Bye")]);
         await Until(Game with { Rules = [Magic with { Tally = "Sips", By = 2 }], Counts = [new("Sips", "🍺", "", [], 0, 0)] }, () => _asked.Count > 0);
         Assert.Equal([PopupKind.Game, PopupKind.Count], _guide.Popped[0].All.Where(p => p.Tally == "Sips").Select(p => p.Kind));
         Assert.All(_guide.Popped[0].All.Where(p => p.Tally == "Sips"), p => Assert.Equal(2, p.By));
@@ -203,8 +203,8 @@ public class PoppingTests
         Assert.Equal(PopupKind.Rules, all[0].Kind);
         Assert.Equal(2, all[0].Text.Split('\n').Length);
         Assert.Contains("take a sip", all[0].Text);
-        // The second came too soon after the first.
-        Assert.Equal([T("0:06:01"), T("0:06:41"), T("0:08:01")], all.Where(p => p.Kind == PopupKind.Game).Select(p => p.At));
+        // Each comes with a card, for somebody has to know when to drink.
+        Assert.Equal([T("0:06:01"), T("0:06:11"), T("0:06:41"), T("0:08:01")], all.Where(p => p.Kind == PopupKind.Game).Select(p => p.At));
     }
 
     [Fact]
@@ -243,6 +243,19 @@ public class PoppingTests
         Assert.Equal("", string.Concat(by.Wish.Rules.Where(r => r.When.StartsWith("Nobody", StringComparison.Ordinal)).Select(r => r.When)));
         stop.Cancel();
         try { await run; } catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task What_is_said_all_the_time_is_no_rule()
+    {
+        // As with "Shrek" in Shrek, which was said 76 times.
+        string Line(int i) => i % 2 == 0 ? "Magic" : i % 25 == 1 ? "A lamp" : i % 25 == 3 ? "A camel" : i % 25 == 5 ? "My onion" : $"Line {i}";
+        _guide.Words = (true, [.. Enumerable.Range(0, 300).Select(i => (TimeSpan.FromSeconds(i * 18), Line(i)))]);
+        _answers = _ => null;
+        PopupRule Said(string word) => new($"{word} is said", "Take a sip", "🍺", [word]);
+        await Until(Game with { Amount = "some", Rules = [Said("magic"), Said("lamp"), Said("camel"), Said("onion")] }, () => _asked.Count > 0);
+        Assert.Equal(["lamp is said", "camel is said", "onion is said"], _by!.Wish.Rules.Select(r => r.When));
+        Assert.Equal(22, Popping.Often(_guide.Words.Item2));
     }
 
     [Fact]

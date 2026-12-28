@@ -16,10 +16,30 @@ internal static class SettingsList
         const string who = "Who answers", how = "How it answers", sees = "What it may see";
         var (host, s) = (a.Host, a.Settings);
         void Set(Action change, bool fresh = false) { change(); a.Save(); if (fresh) a.Forget(); }
+        async void SignIn()
+        {
+            try
+            {
+                var hostId = await HostId(host);
+                await a.Plan.SignIn(hostId, ChatGptPlan.Browse, CancellationToken.None);
+                a.Forget();
+                await a.LoadPlanModels();
+                if (s.PlanTold) return;
+                s.PlanTold = true;
+                s.Save(host.Log);
+                host.Tell("You're using your ChatGPT plan", "Questions to the assistant count towards it. You can see and limit that under Manage usage.", MenuIcons.Check);
+            }
+            catch (Trouble e) { host.Tell("Assistant", e.Message, MenuIcons.About); }
+            catch (OperationCanceledException) { host.Tell("Assistant", "The sign-in took too long. Try again.", MenuIcons.About); }
+        }
         yield return new(who, MenuIcons.Person, "Answered by", () => a.Service?.About ?? "Choose one. Each needs an account of your own there. You can change it at any time, and your keys stay until you remove them.")
         {
             Value = () => a.Service?.Name ?? "Nobody yet", Choices = () => ["Nobody", .. Service.All.Select(x => x.Name)], At = () => Array.FindIndex(Service.All, x => x.Id == s.Service) + 1,
-            Pick = i => Set(() => s.Service = i == 0 ? null : Service.All[i - 1].Id, true),
+            Pick = i =>
+            {
+                Set(() => s.Service = i == 0 ? null : Service.All[i - 1].Id, true);
+                if (a.UsesPlan && s.Plan is null) SignIn(); // Nothing works before that, and nobody looks for another line to press.
+            },
         };
         if (a.Service is { } service)
         {
@@ -51,22 +71,6 @@ internal static class SettingsList
             else if (service.From is { } from) foreach (var o in from.Options(who)) yield return o;
             else
             {
-                async void SignIn()
-                {
-                    try
-                    {
-                        var hostId = await HostId(host);
-                        await a.Plan.SignIn(hostId, ChatGptPlan.Browse, CancellationToken.None);
-                        a.Forget();
-                        await a.LoadPlanModels();
-                        if (s.PlanTold) return;
-                        s.PlanTold = true;
-                        s.Save(host.Log);
-                        host.Tell("You're using your ChatGPT plan", "Questions to the assistant count towards it. You can see and limit that under Manage usage.", MenuIcons.Check);
-                    }
-                    catch (Trouble e) { host.Tell("Assistant", e.Message, MenuIcons.About); }
-                    catch (OperationCanceledException) { host.Tell("Assistant", "The sign-in took too long. Try again.", MenuIcons.About); }
-                }
                 yield return new(who, MenuIcons.Person, "Continue with ChatGPT", () => "Use your ChatGPT plan. This opens OpenAI's own page in the browser of this PC, where you sign in and allow it. VibeCast never sees your password.") { Value = () => s.Plan is null ? "Not signed in" : "Using ChatGPT plan", Do = SignIn };
                 if (s.Plan is not null)
                 {

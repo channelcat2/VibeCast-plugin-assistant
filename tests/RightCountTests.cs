@@ -68,10 +68,10 @@ public class RightCountTests
         await Until(() => guide.Popped is [{ } p] && p.All.Any(x => x.Kind == PopupKind.Moment));
         var on = guide.Popped[0];
         int Sum(string tally) => on.All.Where(p => p.Tally == tally).Sum(p => p.By);
-        // Four times the word, and three doors with two each. One comes too soon after another for a card, and counts all the same.
+        // Four times the word, and three doors with two each. 
         Assert.Equal(4 + 6, Sum("Sips"));
         Assert.Equal(2, Sum("Onions"));
-        Assert.Equal(2, on.All.Count(p => p.Title == "Take two sips"));
+        Assert.Equal(3, on.All.Count(p => p.Title == "Take two sips"));
         // Whoever writes a part isn't asked for them again, and is not believed when it gives some.
         var part = asked.First(a => a.Brief == Popping.Writer).Words;
         Assert.Contains("A door slams: Take two sips (heard)", part);

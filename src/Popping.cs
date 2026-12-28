@@ -50,7 +50,7 @@ internal sealed partial record PopupWish(PopupTopic Topic, string Name, string W
     public bool Own { get; init; }
 
     /// <summary>So far apart they are at least. A game has fewer, for each one is a sip.</summary>
-    public TimeSpan Gap => TimeSpan.FromSeconds((Topic == PopupTopic.Game, Amount) switch { (true, "few") => 120, (true, "many") => 20, (true, _) => 45, (_, "few") => 180, (_, "many") => 25, _ => 60 });
+    public TimeSpan Gap => TimeSpan.FromSeconds((Topic == PopupTopic.Game, Amount) switch { (true, "few") => 60, (true, "many") => 8, (true, _) => 15, (_, "few") => 180, (_, "many") => 25, _ => 60 });
 
     /// <summary>What runs, for the assistant, so that it can change a part of it.</summary>
     public string Told => $"“{Name}”, {Topic.ToString().ToLowerInvariant()}, {Amount}. {Wish}{string.Concat(Rules.Select(r => $" {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}]" : "")}{(r.Tally.Length > 0 ? $" (counts {r.By} for {r.Tally})" : "")};"))}{(Counts.Count > 0 ? " Counted: " + string.Join("; ", Counts.Select(c => $"{c.Emoji} {c.Name}{(c.What.Length > 0 ? $", {c.What}" : "")}{(c.Words.Count > 0 ? $" [{string.Join(", ", c.Words)}]" : "")}{(c.Goal > 0 ? $", goal {c.Goal}" : "")}")) : "")}";
@@ -493,6 +493,12 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             if (loading is null && !whole && lines.Count == 0) return; // Perhaps they come yet, and perhaps there can be no game.
             var good = whole ? [.. Wish.Rules.Where(r => r.Words.Count == 0 || Heard(r, lines) > 0)] : Wish.Rules;
             if (whole && !good.Any(r => r.Words.Count > 0)) return; // Nothing would happen for now.
+            // What is said all the time would be a sip every few seconds. The three that are said least stay in any case.
+            if (whole && Wish.Amount != "many")
+            {
+                var (most, seldom) = (2 * Often(lines), good.Where(r => r.Words.Count > 0).OrderBy(r => Heard(r, lines)).Take(3).ToList());
+                good = [.. good.Where(r => r.Words.Count == 0 || seldom.Contains(r) || Heard(r, lines) <= most)];
+            }
             var fewer = good.Count < Wish.Rules.Count;
             if (fewer) Wish = Wish with { Rules = good };
             if (!_ruled || fewer) Rules(popups, at);
@@ -525,7 +531,8 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             // Those that are up stay, except where nothing makes them come true.
             var come = Moments(found, Wish, given).Select(m => m.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var stay = Wish.Rules.Where(r => r.Words.Count > 0 || come.Contains("rule " + r.When)).ToList();
-            var more = (better?.Rules ?? []).Where(r => !Wish.Rules.Any(o => o.When.Equals(r.When, StringComparison.OrdinalIgnoreCase)) && !(r.Words.Count > 0 && stay.Exists(o => o.Words.Intersect(r.Words, StringComparer.OrdinalIgnoreCase).Any()))).Take(Math.Max(0, 6 - stay.Count)).ToList();
+            var most = Wish.Amount == "many" ? int.MaxValue : Often(lines);
+            var more = (better?.Rules ?? []).Where(r => Heard(r, lines) <= most && !Wish.Rules.Any(o => o.When.Equals(r.When, StringComparison.OrdinalIgnoreCase)) && !(r.Words.Count > 0 && stay.Exists(o => o.Words.Intersect(r.Words, StringComparer.OrdinalIgnoreCase).Any()))).Take(Math.Max(0, 6 - stay.Count)).ToList();
             log($"popups: {stay.Count} of {Wish.Rules.Count} rules stay, and {more.Count} are new");
             if (stay.Count + more.Count > 0) Wish = (better ?? Wish) with { Rules = [.. stay, .. more], Name = Wish.Name };
         }
@@ -536,7 +543,11 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
             var had = popups.All.Where(p => p.Popup.At <= (_changedAt ?? TimeSpan.MinValue)).Select(p => p.Popup.Tally).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var (cards, counted) = (new List<Popup>(), new List<Popup>());
             var before = _known.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var (key, one) in Moments(found, Wish, given))
+            // Of a rule that would come true all the time, some are left out, evenly.
+            var all = Moments(found, Wish, given);
+            if (given is not null && Wish.Amount != "many")
+                all = [.. all.GroupBy(m => m.Key, StringComparer.OrdinalIgnoreCase).SelectMany(g => g.Key.StartsWith("rule ", StringComparison.Ordinal) && g.Count() is var n && Often(lines) is var most && n > most ? g.OrderBy(m => m.Popup.At).Where((_, i) => (long)i * most / n != (i - 1L) * most / n || i == 0) : g)];
+            foreach (var (key, one) in all)
             {
                 if (before.Contains(key)) continue; // From the time before.
                 _known.Add(key);
@@ -854,7 +865,7 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
     {
         var text = new StringBuilder(About(now, story)).Append('\n').Append(Wanted(wish)).Append('\n');
         if (wish.Topic == PopupTopic.Game)
-            text.Append(up ? $"These rules are on their screen already and stay, so don't give them again. Add {Math.Max(1, 6 - wish.Rules.Count)} new ones, which are numbered on from {wish.Rules.Count + 1}, and give comes for all of them without words, old and new:\n" : rules ? "Choose the rules. The draft:\n" : "The rules are fixed, so give none:\n").AppendJoin('\n', wish.Rules.Select((r, i) => $"{i + 1}. {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}], heard {Heard(r, lines)} times" : "")}")).Append('\n');
+            text.Append(up ? $"These rules are on their screen already and stay, so don't give them again. Add {Math.Max(1, 6 - wish.Rules.Count)} new ones, which are numbered on from {wish.Rules.Count + 1}, and give comes for all of them without words, old and new. Each new one should come true 5 to {Often(lines)} times in all of it, and for one without words give only the {Often(lines)} clearest moments:\n" : rules ? "Choose the rules. The draft:\n" : "The rules are fixed, so give none:\n").AppendJoin('\n', wish.Rules.Select((r, i) => $"{i + 1}. {r.When}: {r.Do}{(r.Words.Count > 0 ? $" [{string.Join(", ", r.Words)}], heard {Heard(r, lines)} times" : "")}")).Append('\n');
         if (wish.Counts.Count > 0) text.Append("Their counts: ").AppendJoin("; ", wish.Counts.Select(c => c.Words.Count > 0 ? $"{c.Name} (heard)" : c.What.Length > 0 ? $"{c.Name}: {c.What}" : $"{c.Name} (moved on by the rules)")).Append('\n');
         text.Append(CultureInfo.InvariantCulture, $"They are at {Toolbox.Clock(now.At)}.\nAll of the subtitles:\n");
         // Of what goes on for many hours, a line now and then is left out.
@@ -868,6 +879,9 @@ internal sealed class Popping(IGuide guide, Func<Brief, string, IReadOnlyList<Pi
         }
         return text.ToString().TrimEnd();
     }
+
+    /// <summary>So often a rule comes true at most, when it is chosen by what is said: once in four minutes. One of the draft may do so twice as often.</summary>
+    internal static int Often(IReadOnlyList<(TimeSpan At, string Text)> lines) => lines.Count == 0 ? 12 : Math.Max(12, (int)(lines[^1].At - lines[0].At).TotalMinutes / 4);
 
     private static int Heard(PopupRule rule, IReadOnlyList<(TimeSpan At, string Text)> lines)
     {
